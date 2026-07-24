@@ -3,6 +3,10 @@ import os
 import requests
 
 NOTION_VERSION = "2022-06-28"
+# Only "in_trash" reliably reflects Notion's current trash state; the pinned
+# 2022-06-28 version above doesn't expose it on GET /pages/{id}, so the trash
+# check below uses this newer version for that one call.
+TRASH_CHECK_NOTION_VERSION = "2025-09-03"
 BASE_URL = "https://api.notion.com/v1"
 
 
@@ -63,7 +67,9 @@ def is_page_trashed(page_id):
     """True if the page is in the trash (or gone entirely). Notion doesn't clear
     relations when the related page is trashed, so callers use this to tell a
     stale 'already used' relation from a genuinely active one."""
-    resp = requests.get(f"{BASE_URL}/pages/{page_id}", headers=_headers(), timeout=15)
+    headers = _headers()
+    headers["Notion-Version"] = TRASH_CHECK_NOTION_VERSION
+    resp = requests.get(f"{BASE_URL}/pages/{page_id}", headers=headers, timeout=15)
     if resp.status_code == 404:
         return True
     if not resp.ok:
