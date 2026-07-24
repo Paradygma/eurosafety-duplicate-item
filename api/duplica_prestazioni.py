@@ -48,7 +48,7 @@ def duplica_prestazioni(payload, headers):
     for listino_id in listino_ids:
         listino_page = notion_client.get_page(listino_id)
         usato = notion_client.relation_ids(listino_page, USATO_IN_PRESTAZIONI_PROPERTY)
-        if usato:
+        if usato and not notion_client.is_page_trashed(usato[0]):
             skipped.append(listino_id)
             continue
 

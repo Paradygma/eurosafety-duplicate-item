@@ -59,6 +59,19 @@ def relation_ids(page, property_name):
         cursor = data.get("next_cursor")
 
 
+def is_page_trashed(page_id):
+    """True if the page is in the trash (or gone entirely). Notion doesn't clear
+    relations when the related page is trashed, so callers use this to tell a
+    stale 'already used' relation from a genuinely active one."""
+    resp = requests.get(f"{BASE_URL}/pages/{page_id}", headers=_headers(), timeout=15)
+    if resp.status_code == 404:
+        return True
+    if not resp.ok:
+        raise NotionError(f"GET page {page_id} failed: {resp.status_code} {resp.text}")
+    page = resp.json()
+    return bool(page.get("archived") or page.get("in_trash"))
+
+
 def create_page(database_id, properties):
     resp = requests.post(
         f"{BASE_URL}/pages",
