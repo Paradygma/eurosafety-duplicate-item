@@ -10,7 +10,7 @@ from lib import notion_client, notion_props
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
 
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
-USATO_IN_PRESTAZIONI_PROPERTY = "Usato in Prestazioni"
+USATO_IN_PRESTAZIONI_PROPERTY = "Prestazioni"
 
 
 def _build_prestazione_properties(listino_page, preventivo_page_id):
@@ -25,7 +25,7 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
         "Descrizione": {"rich_text": [{"text": {"content": descrizione}}] if descrizione else []},
         "Stato": {"status": {"name": "Bozza"}},
         "Preventivo": {"relation": [{"id": preventivo_page_id}]},
-        "Voce di Listino": {"relation": [{"id": listino_page["id"]}]},
+        "Listino Prestazioni": {"relation": [{"id": listino_page["id"]}]},
     }
     if prezzo is not None:
         properties["Importo"] = {"number": prezzo}
@@ -48,7 +48,8 @@ def duplica_prestazioni(payload, headers):
     for listino_id in listino_ids:
         listino_page = notion_client.get_page(listino_id)
         usato = notion_client.relation_ids(listino_page, USATO_IN_PRESTAZIONI_PROPERTY)
-        if usato and not notion_client.is_page_trashed(usato[0]):
+        already_active = any(not notion_client.is_page_trashed(pid) for pid in usato)
+        if already_active:
             skipped.append(listino_id)
             continue
 

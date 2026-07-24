@@ -7,7 +7,7 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
 1. In Notion, sulla pagina Preventivo, si selezionano voci del listino nella relation **Voci da Listino (Bozza)**.
 2. Si preme il bottone (automazione "Send webhook") → POST a `/api/duplica_prestazioni`.
 3. L'endpoint legge il Preventivo, itera le voci di listino collegate:
-   - se la voce ha già **Usato in Prestazioni** valorizzato, viene **saltata** (idempotenza: rilanciare il bottone non duplica righe già create).
+   - se la voce ha già una prestazione **non cestinata** collegata in **Prestazioni** (relation lato Listino), viene **saltata** (idempotenza: rilanciare il bottone non duplica righe già create; se la prestazione collegata è stata cestinata, viene ricreata).
    - altrimenti crea una pagina in Prestazioni con:
      - `Prestazione` = titolo copiato dalla voce di listino
      - `Descrizione` = descrizione copiata
@@ -15,7 +15,7 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
      - `Tipo Prestazione` = Tipo del listino
      - `Stato` = `Bozza`
      - `Preventivo` = relation verso la pagina Preventivo
-     - `Voce di Listino` = relation verso la voce di listino (popola in automatico, essendo relation a due vie, anche "Usato in Prestazioni" lato Listino)
+     - `Listino Prestazioni` = relation verso la voce di listino (popola in automatico, essendo relation a due vie, anche "Prestazioni" lato Listino)
 4. Risposta JSON con id delle pagine create e delle voci saltate.
 
 ## Setup
