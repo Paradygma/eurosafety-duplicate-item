@@ -10,7 +10,8 @@ from lib import notion_client, notion_props
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
 
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
-USATO_IN_PRESTAZIONI_PROPERTY = "Prestazioni"
+PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
+LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
 
 
 def _build_prestazione_properties(listino_page, preventivo_page_id):
@@ -34,25 +35,38 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     return properties
 
 
+def _listino_ids_already_covered(preventivo_page):
+    """Listino item ids that this specific Preventivo already has an active
+    (non-trashed) Prestazione for. Scoped to this Preventivo because the same
+    Listino item is meant to be reusable across many different Preventivi."""
+    existing_prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY)
+    covered = set()
+    for prestazione_id in existing_prestazione_ids:
+        if notion_client.is_page_trashed(prestazione_id):
+            continue
+        prestazione_page = notion_client.get_page(prestazione_id)
+        covered.update(notion_client.relation_ids(prestazione_page, LISTINO_PRESTAZIONI_PROPERTY))
+    return covered
+
+
 def duplica_prestazioni(payload, headers):
     check_shared_secret(headers, payload)
     page_id = extract_page_id(payload)
 
     preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
+    covered_listino_ids = _listino_ids_already_covered(preventivo_page)
 
     prestazioni_db_id = os.environ["PRESTAZIONI_DATABASE_ID"]
 
     created = []
     skipped = []
     for listino_id in listino_ids:
-        listino_page = notion_client.get_page(listino_id)
-        usato = notion_client.relation_ids(listino_page, USATO_IN_PRESTAZIONI_PROPERTY)
-        already_active = any(not notion_client.is_page_trashed(pid) for pid in usato)
-        if already_active:
+        if listino_id in covered_listino_ids:
             skipped.append(listino_id)
             continue
 
+        listino_page = notion_client.get_page(listino_id)
         properties = _build_prestazione_properties(listino_page, page_id)
         new_page = notion_client.create_page(prestazioni_db_id, properties)
         created.append(new_page["id"])
