@@ -18,15 +18,43 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
      - `Listino Prestazioni` = relation verso la voce di listino (popola in automatico, essendo relation a due vie, anche "Prestazioni" lato Listino)
 4. Risposta JSON con id delle pagine create e delle voci saltate.
 
+## Automazione 2: Avvia Progetto
+
+Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il Progetto e, per ogni **Prestazione reale** già collegata al Preventivo (non cestinata), crea una Task e — in base alla `Tipologia` della voce di Listino da cui deriva — un Documento, un Corso o un Incarico collegati sia al Progetto che alla Task.
+
+### Flusso
+
+1. In Notion, sulla pagina Preventivo, si preme il bottone **"Avvia Progetto"** (automazione "Send webhook") → POST a `/api/avvia_progetto`.
+2. L'endpoint legge il Preventivo e crea una pagina in **Progetti** con:
+   - `Progetto` = titolo copiato dal Preventivo
+   - `Preventivi` = relation verso il Preventivo (popola in automatico anche `Progetto` lato Preventivo, essendo relation a due vie)
+   - `Azienda` = copiata dal Preventivo, se presente
+   - `Stato` = `Lavori avviati`
+   - `Data Inizio` = data odierna
+3. Per ogni pagina in `Preventivo.Prestazioni` non cestinata, crea una pagina in **Task** con:
+   - `Task` = titolo copiato dalla Prestazione
+   - `Progetto` = relation verso il Progetto appena creato
+   - `Data Scadenza` = data odierna + 35 giorni
+   - `Stato` = `Da fare`
+   - `Tipo Attività` = `Documento`/`Corso` se la `Tipologia` della voce di Listino collegata alla Prestazione corrisponde; vuoto per `Incarico` (nessuna opzione dedicata in Task)
+4. In base alla stessa `Tipologia` (letta da `Prestazione.Listino Prestazioni → Tipologia`), crea una pagina collegata sia al Progetto che alla Task appena creata:
+   - `Documento` → nuova pagina in **Documenti** (`Documento`, `Progetto`, `Task`)
+   - `Corso` → nuova pagina in **Corsi** (`Corso`, `Progetto`, `Task`)
+   - `Incarico` → nuova pagina in **Incarichi** (`Incarico`, `Progetto`, `Task`, `Scadenza` = stessa data di scadenza della Task)
+   - se la Prestazione non ha una voce di Listino collegata (o senza Tipologia), viene creata solo la Task, senza entità aggiuntiva.
+5. Risposta JSON con id del Progetto, delle Task/entità create e delle Prestazioni saltate (cestinate).
+
+**Nota bene:** a differenza di `duplica_prestazioni`, questo endpoint **non è idempotente** — non esiste un modo per Notion di sapere quali Task/Documenti/Corsi/Incarichi sono già stati generati da una Prestazione, quindi premere il bottone più volte sullo stesso Preventivo duplica Progetto, Task ed entità collegate. Il bottone va pensato per essere premuto una sola volta.
+
 ## Setup
 
 ### 1. Notion
 
 - Crea (o riusa) una **internal integration** → copia il token come `NOTION_TOKEN`.
-- Condividi con l'integrazione sia il database **"📋 Listino Prestazioni Standard - EUROSAFETY"** che **"🧾 Prestazioni - EUROSAFETY"** che **"📄 Preventivi - EUROSAFETY"**.
-- Sul database Preventivi, aggiungi un bottone (property di tipo Button) — es. **"Trasforma in Prestazioni"** — con azione **Send webhook**:
-  - URL: `https://<progetto>.vercel.app/api/duplica_prestazioni`
-  - Body JSON: `{"page_id": "{{Page ID}}", "secret": "<WEBHOOK_SHARED_SECRET>"}`
+- Condividi con l'integrazione i database: **Listino Prestazioni Standard**, **Prestazioni**, **Preventivi**, **Progetti**, **Task**, **Documenti**, **Corsi**, **Incarichi** — tutti EUROSAFETY.
+- Sul database Preventivi:
+  - bottone **"Trasforma in Prestazioni"** (Send webhook) → `https://<progetto>.vercel.app/api/duplica_prestazioni`, body `{"page_id": "{{Page ID}}", "secret": "<WEBHOOK_SHARED_SECRET>"}`
+  - bottone **"Avvia Progetto"** (già presente come property Button sul database, azione da configurare) → **Send webhook** verso `https://<progetto>.vercel.app/api/avvia_progetto`, stesso body JSON
 
 ### 2. Vercel
 
@@ -34,13 +62,18 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
 vercel link
 vercel env add NOTION_TOKEN
 vercel env add PRESTAZIONI_DATABASE_ID
+vercel env add PROGETTI_DATABASE_ID
+vercel env add TASK_DATABASE_ID
+vercel env add DOCUMENTI_DATABASE_ID
+vercel env add CORSI_DATABASE_ID
+vercel env add INCARICHI_DATABASE_ID
 vercel env add WEBHOOK_SHARED_SECRET   # opzionale
 vercel deploy
 ```
 
 ## Note
 
-- L'endpoint usa l'API REST di Notion (`requests`), versione `2022-06-28`, stesso approccio del webhook "genera preventivo" esistente nel progetto `generaPreventivoITE` (non toccato da questo repo).
+- Gli endpoint usano l'API REST di Notion (`requests`), versione `2022-06-28`, stesso approccio del webhook "genera preventivo" esistente nel progetto `generaPreventivoITE` (non toccato da questo repo).
 - `WEBHOOK_SHARED_SECRET` viene verificato sia da header `X-Webhook-Secret` sia dal campo `secret` nel body JSON (Notion non permette header custom sui bottoni "Send webhook", solo body).
 - Nessun limite sul numero di prestazioni collegabili a un preventivo.
-- Il bottone può essere premuto più volte in sicurezza: le voci già trasformate vengono saltate.
+- Il bottone "Trasforma in Prestazioni" può essere premuto più volte in sicurezza: le voci già trasformate vengono saltate. Il bottone "Avvia Progetto" no (vedi sopra).
