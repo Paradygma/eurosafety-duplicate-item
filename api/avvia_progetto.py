@@ -94,25 +94,18 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
 def avvia_progetto(payload, headers):
     check_shared_secret(headers, payload)
     page_id = extract_page_id(payload)
-    print(f"[avvia_progetto] page_id={page_id}", flush=True)
 
-    used_snapshot = find_page_object(payload)
-    preventivo_page = used_snapshot or notion_client.get_page(page_id)
-    print(f"[avvia_progetto] used_snapshot={bool(used_snapshot)}", flush=True)
+    preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
 
     progetti_db_id = os.environ["PROGETTI_DATABASE_ID"]
     task_db_id = os.environ["TASK_DATABASE_ID"]
-    print(f"[avvia_progetto] progetti_db_id={progetti_db_id} task_db_id={task_db_id}", flush=True)
 
     progetto_properties = _build_progetto_properties(preventivo_page, page_id)
-    print(f"[avvia_progetto] progetto_properties={progetto_properties}", flush=True)
     progetto_page = notion_client.create_page(progetti_db_id, progetto_properties)
     progetto_page_id = progetto_page["id"]
-    print(f"[avvia_progetto] progetto_page_id={progetto_page_id}", flush=True)
 
     scadenza_iso = (date.today() + timedelta(days=TASK_DUE_DAYS)).isoformat()
     prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY)
-    print(f"[avvia_progetto] prestazione_ids={prestazione_ids}", flush=True)
 
     tasks_created = []
     entita_create = []
