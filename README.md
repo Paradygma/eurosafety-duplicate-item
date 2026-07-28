@@ -73,6 +73,7 @@ vercel deploy
 
 ## Note
 
+- Il runtime Python di Vercel usato da questo progetto espone **un solo entrypoint per l'intero progetto** ([tool.vercel] in `pyproject.toml`, attualmente `api.index:handler`), non un file = una function come in Node. Entrambi gli endpoint sono quindi serviti da un unico handler in `api/index.py` che smista in base a `self.path` verso `lib/duplica_prestazioni.py` e `lib/avvia_progetto.py`. Se in futuro serve un terzo endpoint, va aggiunta la logica in `lib/` e una nuova voce in `ROUTES` dentro `api/index.py` — **non** un nuovo file in `api/` con la sua classe `handler`, altrimenti il build fallisce ("No python entrypoint found... found potential entrypoints").
 - Gli endpoint usano l'API REST di Notion (`requests`), versione `2022-06-28`, stesso approccio del webhook "genera preventivo" esistente nel progetto `generaPreventivoITE` (non toccato da questo repo).
 - `WEBHOOK_SHARED_SECRET` viene verificato sia da header `X-Webhook-Secret` sia dal campo `secret` nel body JSON (Notion non permette header custom sui bottoni "Send webhook", solo body).
 - Nessun limite sul numero di prestazioni collegabili a un preventivo.

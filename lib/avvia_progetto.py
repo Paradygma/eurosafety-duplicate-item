@@ -1,11 +1,5 @@
-import json
 import os
-import sys
-import traceback
 from datetime import date, timedelta
-from http.server import BaseHTTPRequestHandler
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from lib import notion_client, notion_props
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
@@ -145,40 +139,3 @@ def avvia_progetto(payload, headers):
         "entita_create": entita_create,
         "prestazioni_saltate": prestazioni_saltate,
     }
-
-
-class handler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        raw_body = self.rfile.read(length) if length else b"{}"
-        try:
-            payload = json.loads(raw_body or b"{}")
-        except json.JSONDecodeError:
-            self._respond(
-                400,
-                {
-                    "ok": False,
-                    "error": "body non è JSON valido",
-                    "raw_body": raw_body.decode("utf-8", "replace"),
-                },
-            )
-            return
-
-        try:
-            result = avvia_progetto(payload, self.headers)
-            self._respond(200, result)
-        except PermissionError as exc:
-            self._respond(401, {"ok": False, "error": str(exc)})
-        except ValueError as exc:
-            self._respond(400, {"ok": False, "error": str(exc)})
-        except notion_client.NotionError as exc:
-            self._respond(502, {"ok": False, "error": str(exc)})
-        except Exception as exc:  # noqa: BLE001 - report unexpected errors to caller/logs
-            traceback.print_exc()
-            self._respond(500, {"ok": False, "error": str(exc)})
-
-    def _respond(self, status, body):
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps(body).encode("utf-8"))

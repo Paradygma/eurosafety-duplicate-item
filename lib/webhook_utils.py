@@ -57,6 +57,21 @@ def find_page_object(node):
     return None
 
 
+def dispatch(func, payload, headers):
+    """Run a webhook business-logic function, mapping its exceptions to the
+    (status, body) pairs the handler should respond with."""
+    from lib import notion_client
+
+    try:
+        return 200, func(payload, headers)
+    except PermissionError as exc:
+        return 401, {"ok": False, "error": str(exc)}
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
+    except notion_client.NotionError as exc:
+        return 502, {"ok": False, "error": str(exc)}
+
+
 def check_shared_secret(headers, payload=None):
     """Accept the shared secret either via X-Webhook-Secret header (custom HTTP
     integrations) or a "secret" field in the JSON body (Notion's button "Send
