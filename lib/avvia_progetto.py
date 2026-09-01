@@ -1,3 +1,4 @@
+import calendar
 import os
 from datetime import date, timedelta
 
@@ -11,6 +12,8 @@ PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 AZIENDA_PROPERTY = "Azienda"
 LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
 TASK_DUE_DAYS = 35
+SOPRALLUOGO_DUE_MONTHS = 6
+TIPO_PRESTAZIONE_SOPRALLUOGO = "Sopralluogo/Verifica"
 
 # La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico") decide sia
 # il Tipo Attività della Task (dove esiste un'opzione corrispondente) sia quale
@@ -20,6 +23,14 @@ TIPOLOGIA_TO_TIPO_ATTIVITA = {
     "Documento": "Documento",
     "Corso": "Corso",
 }
+
+
+def _add_months(base_date, months):
+    month_index = base_date.month - 1 + months
+    year = base_date.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(base_date.day, calendar.monthrange(year, month)[1])
+    return base_date.replace(year=year, month=month, day=day)
 
 
 def _relation_property(ids):
@@ -88,6 +99,24 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
     return new_page["id"]
 
 
+def _create_sopralluogo(titolo, progetto_page_id, azienda_ids, data_sopralluogo_iso):
+    """Crea il Sopralluogo che deriva da una Prestazione con Tipo Prestazione =
+    'Sopralluogo/Verifica', con data fissata a SOPRALLUOGO_DUE_MONTHS mesi dopo
+    la generazione del progetto."""
+    database_id = os.environ["SOPRALLUOGHI_DATABASE_ID"]
+    properties = {
+        "Sopralluogo": {"title": [{"text": {"content": titolo}}]},
+        "Progetto": _relation_property([progetto_page_id]),
+        "Data Sopralluogo": {"date": {"start": data_sopralluogo_iso}},
+        "Stato": {"select": {"name": "Programmato"}},
+    }
+    if azienda_ids:
+        properties["Azienda"] = _relation_property(azienda_ids)
+
+    new_page = notion_client.create_page(database_id, properties)
+    return new_page["id"]
+
+
 def avvia_progetto(payload, headers):
     check_shared_secret(headers, payload)
     page_id = extract_page_id(payload)
@@ -98,17 +127,21 @@ def avvia_progetto(payload, headers):
     progetti_db_id = os.environ["PROGETTI_DATABASE_ID"]
     task_db_id = os.environ["TASK_DATABASE_ID"]
 
+    azienda_ids = notion_client.relation_ids(preventivo_page, AZIENDA_PROPERTY)
+
     progetto_properties = _build_progetto_properties(preventivo_page, page_id)
     progetto_page = notion_client.create_page(progetti_db_id, progetto_properties)
     progetto_page_id = progetto_page["id"]
     logger.info("preventivo %s: creato progetto %s", page_id, progetto_page_id)
 
     scadenza_iso = (date.today() + timedelta(days=TASK_DUE_DAYS)).isoformat()
+    sopralluogo_iso = _add_months(date.today(), SOPRALLUOGO_DUE_MONTHS).isoformat()
     prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY)
     logger.info("preventivo %s: %d prestazioni da processare", page_id, len(prestazione_ids))
 
     tasks_created = []
     entita_create = []
+    sopralluoghi_create = []
     prestazioni_saltate = []
 
     for prestazione_id in prestazione_ids:
@@ -118,9 +151,10 @@ def avvia_progetto(payload, headers):
             continue
 
         prestazione_page = notion_client.get_page(prestazione_id)
-        prestazione_title = notion_props.property_value(
-            prestazione_page.get("properties", {}).get("Prestazione")
-        ) or "Prestazione"
+        prestazione_props = prestazione_page.get("properties", {})
+        prestazione_title = notion_props.property_value(prestazione_props.get("Prestazione")) or "Prestazione"
+        tipo_prestazione = notion_props.property_value(prestazione_props.get("Tipo Prestazione"))
+        is_sopralluogo = tipo_prestazione == TIPO_PRESTAZIONE_SOPRALLUOGO
 
         listino_ids = notion_client.relation_ids(prestazione_page, LISTINO_PRESTAZIONI_PROPERTY)
         tipologia = None
@@ -129,6 +163,8 @@ def avvia_progetto(payload, headers):
             tipologia = notion_props.property_value(listino_page.get("properties", {}).get("Tipologia"))
 
         task_properties = _build_task_properties(prestazione_title, progetto_page_id, scadenza_iso, tipologia)
+        if is_sopralluogo:
+            task_properties["Tipo Attività"] = {"select": {"name": "Sopralluogo"}}
         task_page = notion_client.create_page(task_db_id, task_properties)
         tasks_created.append(task_page["id"])
 
@@ -137,19 +173,27 @@ def avvia_progetto(payload, headers):
         )
         if entita_id:
             entita_create.append(entita_id)
+
+        sopralluogo_id = None
+        if is_sopralluogo:
+            sopralluogo_id = _create_sopralluogo(prestazione_title, progetto_page_id, azienda_ids, sopralluogo_iso)
+            sopralluoghi_create.append(sopralluogo_id)
+
         logger.info(
-            "prestazione %s (%s): creata task %s, entità collegata %s",
+            "prestazione %s (%s): creata task %s, entità collegata %s, sopralluogo %s",
             prestazione_id,
             tipologia,
             task_page["id"],
             entita_id,
+            sopralluogo_id,
         )
 
     logger.info(
-        "preventivo %s: completato, %d task create, %d entità create, %d prestazioni saltate",
+        "preventivo %s: completato, %d task create, %d entità create, %d sopralluoghi creati, %d prestazioni saltate",
         page_id,
         len(tasks_created),
         len(entita_create),
+        len(sopralluoghi_create),
         len(prestazioni_saltate),
     )
 
@@ -159,5 +203,6 @@ def avvia_progetto(payload, headers):
         "progetto_page_id": progetto_page_id,
         "tasks_created": tasks_created,
         "entita_create": entita_create,
+        "sopralluoghi_create": sopralluoghi_create,
         "prestazioni_saltate": prestazioni_saltate,
     }
