@@ -30,12 +30,15 @@ def _docs():
 
 
 def copy_template(template_id, folder_id, name):
-    result = (
-        _drive()
-        .files()
-        .copy(fileId=template_id, body={"name": name, "parents": [folder_id]}, supportsAllDrives=True, fields="id")
-        .execute()
-    )
+    # Il template puo' essere un file Office (.docx) caricato su Drive: l'API Docs
+    # opera solo su documenti nativi Google, quindi forziamo la conversione in
+    # copia impostando il mimeType di destinazione.
+    body = {
+        "name": name,
+        "parents": [folder_id],
+        "mimeType": "application/vnd.google-apps.document",
+    }
+    result = _drive().files().copy(fileId=template_id, body=body, supportsAllDrives=True, fields="id").execute()
     return result["id"]
 
 
