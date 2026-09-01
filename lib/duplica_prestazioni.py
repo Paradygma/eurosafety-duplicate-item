@@ -13,7 +13,7 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     prestazione = notion_props.property_value(props.get("Prestazione")) or "Prestazione"
     descrizione = notion_props.property_value(props.get("Descrizione")) or ""
     prezzo = notion_props.property_value(props.get("Prezzo di Riferimento"))
-    tipo = notion_props.property_value(props.get("Tipo"))
+    tipo = notion_props.property_value(props.get("Tipologia"))
 
     properties = {
         "Prestazione": {"title": [{"text": {"content": prestazione}}]},
