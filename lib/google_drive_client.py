@@ -33,10 +33,26 @@ def _docs():
     return build("docs", "v1", credentials=_credentials(), cache_discovery=False)
 
 
-def copy_template(template_id, folder_id, name):
-    # Il template puo' essere un file Office (.docx) caricato su Drive: l'API Docs
-    # opera solo su documenti nativi Google, quindi forziamo la conversione in
-    # copia impostando il mimeType di destinazione.
+def copy_template(template_id, folder_id, name, existing_doc_id=None):
+    """Se existing_doc_id è dato, sovrascrive il contenuto di quel file (stesso
+    id -> stesso URL) invece di crearne uno nuovo, così il link salvato su
+    Notion resta valido tra una rigenerazione e l'altra. Il template può essere
+    un file Office (.docx): in entrambi i casi forziamo la conversione al
+    formato nativo Google Docs, perché l'API Docs non opera su file Office."""
+    if existing_doc_id:
+        template_bytes = _drive().files().get_media(fileId=template_id).execute()
+        media = MediaIoBaseUpload(
+            io.BytesIO(template_bytes),
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            resumable=False,
+        )
+        logger.debug("sovrascrivo contenuto doc esistente %s con il template %s", existing_doc_id, template_id)
+        _drive().files().update(
+            fileId=existing_doc_id, body={"name": name}, media_body=media, supportsAllDrives=True
+        ).execute()
+        logger.info("doc %s sovrascritto con il template ('%s')", existing_doc_id, name)
+        return existing_doc_id
+
     body = {
         "name": name,
         "parents": [folder_id],
@@ -44,27 +60,24 @@ def copy_template(template_id, folder_id, name):
     }
     logger.debug("copio template %s in cartella %s come '%s'", template_id, folder_id, name)
     result = _drive().files().copy(fileId=template_id, body=body, supportsAllDrives=True, fields="id").execute()
-    logger.info("template copiato: doc %s ('%s')", result["id"], name)
+    logger.info("template copiato: nuovo doc %s ('%s')", result["id"], name)
     return result["id"]
 
 
-def trash_file(file_id):
-    """Best-effort: un file già cestinato o non più accessibile non deve bloccare
-    la rigenerazione del preventivo, ma l'errore va comunque loggato per poterlo
-    diagnosticare (es. permessi mancanti, id malformato)."""
-    if not file_id:
-        return
-    try:
-        _drive().files().update(fileId=file_id, body={"trashed": True}, supportsAllDrives=True).execute()
-        logger.info("file %s cestinato", file_id)
-    except Exception:
-        logger.warning("impossibile cestinare il file %s (proseguo comunque)", file_id, exc_info=True)
-
-
-def export_pdf(doc_id, name, folder_id):
+def export_pdf(doc_id, name, folder_id, existing_pdf_id=None):
+    """Come copy_template: se existing_pdf_id è dato, sovrascrive quel file
+    invece di crearne uno nuovo, per mantenere stabile il link su Notion."""
     logger.debug("esporto pdf da doc %s", doc_id)
     pdf_bytes = _drive().files().export(fileId=doc_id, mimeType="application/pdf").execute()
     media = MediaIoBaseUpload(io.BytesIO(pdf_bytes), mimetype="application/pdf", resumable=False)
+
+    if existing_pdf_id:
+        _drive().files().update(
+            fileId=existing_pdf_id, body={"name": name}, media_body=media, supportsAllDrives=True
+        ).execute()
+        logger.info("pdf %s sovrascritto ('%s')", existing_pdf_id, name)
+        return existing_pdf_id
+
     result = (
         _drive()
         .files()
@@ -76,7 +89,7 @@ def export_pdf(doc_id, name, folder_id):
         )
         .execute()
     )
-    logger.info("pdf esportato: file %s ('%s')", result["id"], name)
+    logger.info("pdf esportato: nuovo file %s ('%s')", result["id"], name)
     return result["id"]
 
 

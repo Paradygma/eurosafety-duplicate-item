@@ -90,9 +90,11 @@ def genera_preventivo(preventivo_page_id):
 
     old_doc_id = _extract_drive_file_id(notion_props.property_value(props.get(LINK_MODIFICABILE_PROPERTY)))
     old_pdf_id = _extract_drive_file_id(notion_props.property_value(props.get(LINK_PDF_PROPERTY)))
+    if old_doc_id or old_pdf_id:
+        logger.info("preventivo %s: riuso doc %s / pdf %s esistenti", preventivo_page_id, old_doc_id, old_pdf_id)
 
-    doc_id = google_drive_client.copy_template(template_id, folder_id, file_name)
-    logger.info("preventivo %s: template copiato in doc %s", preventivo_page_id, doc_id)
+    doc_id = google_drive_client.copy_template(template_id, folder_id, file_name, existing_doc_id=old_doc_id)
+    logger.info("preventivo %s: doc pronto %s", preventivo_page_id, doc_id)
 
     google_drive_client.replace_simple_tags(
         doc_id,
@@ -109,13 +111,8 @@ def genera_preventivo(preventivo_page_id):
     google_drive_client.fill_service_table(doc_id, rows)
     logger.info("preventivo %s: tabella servizi compilata in %s", preventivo_page_id, doc_id)
 
-    pdf_id = google_drive_client.export_pdf(doc_id, file_name, folder_id)
-    logger.info("preventivo %s: pdf esportato %s", preventivo_page_id, pdf_id)
-
-    if old_doc_id or old_pdf_id:
-        logger.info("preventivo %s: cestino vecchi file doc=%s pdf=%s", preventivo_page_id, old_doc_id, old_pdf_id)
-    google_drive_client.trash_file(old_doc_id)
-    google_drive_client.trash_file(old_pdf_id)
+    pdf_id = google_drive_client.export_pdf(doc_id, file_name, folder_id, existing_pdf_id=old_pdf_id)
+    logger.info("preventivo %s: pdf pronto %s", preventivo_page_id, pdf_id)
 
     doc_url = f"https://docs.google.com/document/d/{doc_id}/edit"
     pdf_url = f"https://drive.google.com/file/d/{pdf_id}/view"
