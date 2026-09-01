@@ -3,6 +3,10 @@
 import os
 import re
 
+from lib.logging_utils import get_logger
+
+logger = get_logger(__name__)
+
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$", re.IGNORECASE
 )
@@ -63,12 +67,17 @@ def dispatch(func, payload, headers):
     from lib import notion_client
 
     try:
-        return 200, func(payload, headers)
+        result = func(payload, headers)
+        logger.info("%s completato: %s", func.__name__, result)
+        return 200, result
     except PermissionError as exc:
+        logger.warning("%s: accesso negato: %s", func.__name__, exc)
         return 401, {"ok": False, "error": str(exc)}
     except ValueError as exc:
+        logger.warning("%s: richiesta non valida: %s", func.__name__, exc)
         return 400, {"ok": False, "error": str(exc)}
     except notion_client.NotionError as exc:
+        logger.error("%s: errore Notion API: %s", func.__name__, exc)
         return 502, {"ok": False, "error": str(exc)}
 
 
@@ -82,4 +91,6 @@ def check_shared_secret(headers, payload=None):
     from_header = headers.get("X-Webhook-Secret")
     from_body = (payload or {}).get("secret") if isinstance(payload, dict) else None
     if expected not in (from_header, from_body):
+        # non logghiamo mai i valori dei secret, solo il fatto che non combaciano
+        logger.warning("secret webhook non valido (header presente=%s, body presente=%s)", bool(from_header), bool(from_body))
         raise PermissionError("secret webhook non valido")

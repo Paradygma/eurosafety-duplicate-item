@@ -13,6 +13,10 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseUpload
 
+from lib.logging_utils import get_logger
+
+logger = get_logger(__name__)
+
 SCOPES = ["https://www.googleapis.com/auth/drive"]
 
 
@@ -38,22 +42,27 @@ def copy_template(template_id, folder_id, name):
         "parents": [folder_id],
         "mimeType": "application/vnd.google-apps.document",
     }
+    logger.debug("copio template %s in cartella %s come '%s'", template_id, folder_id, name)
     result = _drive().files().copy(fileId=template_id, body=body, supportsAllDrives=True, fields="id").execute()
+    logger.info("template copiato: doc %s ('%s')", result["id"], name)
     return result["id"]
 
 
 def trash_file(file_id):
     """Best-effort: un file già cestinato o non più accessibile non deve bloccare
-    la rigenerazione del preventivo."""
+    la rigenerazione del preventivo, ma l'errore va comunque loggato per poterlo
+    diagnosticare (es. permessi mancanti, id malformato)."""
     if not file_id:
         return
     try:
         _drive().files().update(fileId=file_id, body={"trashed": True}, supportsAllDrives=True).execute()
+        logger.info("file %s cestinato", file_id)
     except Exception:
-        pass
+        logger.warning("impossibile cestinare il file %s (proseguo comunque)", file_id, exc_info=True)
 
 
 def export_pdf(doc_id, name, folder_id):
+    logger.debug("esporto pdf da doc %s", doc_id)
     pdf_bytes = _drive().files().export(fileId=doc_id, mimeType="application/pdf").execute()
     media = MediaIoBaseUpload(io.BytesIO(pdf_bytes), mimetype="application/pdf", resumable=False)
     result = (
@@ -67,12 +76,14 @@ def export_pdf(doc_id, name, folder_id):
         )
         .execute()
     )
+    logger.info("pdf esportato: file %s ('%s')", result["id"], name)
     return result["id"]
 
 
 def replace_simple_tags(doc_id, tag_values):
     """tag_values: {tag senza graffe: valore}. Sostituisce ovunque nel doc (fuori
     tabella) via replaceAllText: sicuro perché ogni tag compare una sola volta."""
+    logger.debug("sostituisco tag semplici in doc %s: %s", doc_id, list(tag_values.keys()))
     requests = [
         {
             "replaceAllText": {
@@ -101,10 +112,12 @@ def fill_service_table(doc_id, rows):
     document = docs.documents().get(documentId=doc_id).execute()
     table = _find_table(document)
     if table is None:
+        logger.error("nessuna tabella trovata nel template (doc %s)", doc_id)
         raise RuntimeError("Nessuna tabella trovata nel template del preventivo")
 
     existing_rows = len(table["table"]["tableRows"])
     missing_rows = len(rows) - existing_rows
+    logger.debug("doc %s: %d righe esistenti, %d righe da inserire", doc_id, existing_rows, max(missing_rows, 0))
     if missing_rows > 0:
         insert_requests = [
             {

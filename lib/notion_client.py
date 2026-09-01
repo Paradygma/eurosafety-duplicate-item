@@ -2,6 +2,10 @@ import os
 
 import requests
 
+from lib.logging_utils import get_logger
+
+logger = get_logger(__name__)
+
 NOTION_VERSION = "2022-06-28"
 # Only "in_trash" reliably reflects Notion's current trash state; the pinned
 # 2022-06-28 version above doesn't expose it on GET /pages/{id}, so the trash
@@ -24,8 +28,10 @@ def _headers():
 
 
 def get_page(page_id):
+    logger.debug("GET page %s", page_id)
     resp = requests.get(f"{BASE_URL}/pages/{page_id}", headers=_headers(), timeout=15)
     if not resp.ok:
+        logger.error("GET page %s failed: %s %s", page_id, resp.status_code, resp.text)
         raise NotionError(f"GET page {page_id} failed: {resp.status_code} {resp.text}")
     return resp.json()
 
@@ -55,6 +61,13 @@ def relation_ids(page, property_name):
             timeout=15,
         )
         if not resp.ok:
+            logger.error(
+                "GET page property %s (pagina %s) failed: %s %s",
+                property_name,
+                page["id"],
+                resp.status_code,
+                resp.text,
+            )
             raise NotionError(f"GET page property {property_name} failed: {resp.status_code} {resp.text}")
         data = resp.json()
         ids.extend(item["relation"]["id"] for item in data.get("results", []))
@@ -73,12 +86,14 @@ def is_page_trashed(page_id):
     if resp.status_code == 404:
         return True
     if not resp.ok:
+        logger.error("GET page %s (trash check) failed: %s %s", page_id, resp.status_code, resp.text)
         raise NotionError(f"GET page {page_id} failed: {resp.status_code} {resp.text}")
     page = resp.json()
     return bool(page.get("archived") or page.get("in_trash"))
 
 
 def create_page(database_id, properties):
+    logger.debug("CREATE page in database %s", database_id)
     resp = requests.post(
         f"{BASE_URL}/pages",
         headers=_headers(),
@@ -86,11 +101,15 @@ def create_page(database_id, properties):
         timeout=15,
     )
     if not resp.ok:
+        logger.error("CREATE page in database %s failed: %s %s", database_id, resp.status_code, resp.text)
         raise NotionError(f"CREATE page in database {database_id} failed: {resp.status_code} {resp.text}")
-    return resp.json()
+    page = resp.json()
+    logger.info("pagina creata %s in database %s", page.get("id"), database_id)
+    return page
 
 
 def update_page(page_id, properties):
+    logger.debug("UPDATE page %s", page_id)
     resp = requests.patch(
         f"{BASE_URL}/pages/{page_id}",
         headers=_headers(),
@@ -98,5 +117,7 @@ def update_page(page_id, properties):
         timeout=15,
     )
     if not resp.ok:
+        logger.error("UPDATE page %s failed: %s %s", page_id, resp.status_code, resp.text)
         raise NotionError(f"UPDATE page {page_id} failed: {resp.status_code} {resp.text}")
+    logger.info("pagina %s aggiornata", page_id)
     return resp.json()

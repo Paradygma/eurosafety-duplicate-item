@@ -2,6 +2,9 @@ import os
 from datetime import datetime
 
 from lib import google_drive_client, notion_client, notion_props
+from lib.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 AZIENDA_PROPERTY = "Azienda"
 PRESTAZIONI_PROPERTY = "Prestazioni"
@@ -63,6 +66,7 @@ def genera_preventivo(preventivo_page_id):
     """Rigenera da zero il documento del preventivo (doc + pdf) a partire dal
     template e dallo stato attuale delle Prestazioni collegate, sovrascrivendo
     i link su Notion. Il vecchio doc/pdf, se presente, viene cestinato."""
+    logger.info("genera_preventivo avviato per %s", preventivo_page_id)
     template_id = os.environ["GOOGLE_DRIVE_TEMPLATE_ID"]
     folder_id = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
 
@@ -79,13 +83,17 @@ def genera_preventivo(preventivo_page_id):
 
     prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_PROPERTY)
     rows = _prestazioni_rows(prestazione_ids)
+    logger.info("preventivo %s: %d righe di servizio nel documento", preventivo_page_id, len(rows))
 
     file_name = f"{numero_preventivo} - {nome_azienda}"
+    logger.info("preventivo %s: nome file '%s'", preventivo_page_id, file_name)
 
     old_doc_id = _extract_drive_file_id(notion_props.property_value(props.get(LINK_MODIFICABILE_PROPERTY)))
     old_pdf_id = _extract_drive_file_id(notion_props.property_value(props.get(LINK_PDF_PROPERTY)))
 
     doc_id = google_drive_client.copy_template(template_id, folder_id, file_name)
+    logger.info("preventivo %s: template copiato in doc %s", preventivo_page_id, doc_id)
+
     google_drive_client.replace_simple_tags(
         doc_id,
         {
@@ -96,9 +104,16 @@ def genera_preventivo(preventivo_page_id):
             "modalità_di_pagamento": modalita_pagamento,
         },
     )
-    google_drive_client.fill_service_table(doc_id, rows)
-    pdf_id = google_drive_client.export_pdf(doc_id, file_name, folder_id)
+    logger.info("preventivo %s: tag semplici sostituiti in %s", preventivo_page_id, doc_id)
 
+    google_drive_client.fill_service_table(doc_id, rows)
+    logger.info("preventivo %s: tabella servizi compilata in %s", preventivo_page_id, doc_id)
+
+    pdf_id = google_drive_client.export_pdf(doc_id, file_name, folder_id)
+    logger.info("preventivo %s: pdf esportato %s", preventivo_page_id, pdf_id)
+
+    if old_doc_id or old_pdf_id:
+        logger.info("preventivo %s: cestino vecchi file doc=%s pdf=%s", preventivo_page_id, old_doc_id, old_pdf_id)
     google_drive_client.trash_file(old_doc_id)
     google_drive_client.trash_file(old_pdf_id)
 
@@ -112,5 +127,6 @@ def genera_preventivo(preventivo_page_id):
             LINK_PDF_PROPERTY: {"url": pdf_url},
         },
     )
+    logger.info("preventivo %s: link scritti su Notion", preventivo_page_id)
 
     return {"doc_url": doc_url, "pdf_url": pdf_url}

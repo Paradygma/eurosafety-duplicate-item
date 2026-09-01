@@ -2,7 +2,10 @@ import os
 from datetime import date, timedelta
 
 from lib import notion_client, notion_props
+from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
+
+logger = get_logger(__name__)
 
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 AZIENDA_PROPERTY = "Azienda"
@@ -88,6 +91,7 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
 def avvia_progetto(payload, headers):
     check_shared_secret(headers, payload)
     page_id = extract_page_id(payload)
+    logger.info("avvia_progetto avviato per preventivo %s", page_id)
 
     preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
 
@@ -97,9 +101,11 @@ def avvia_progetto(payload, headers):
     progetto_properties = _build_progetto_properties(preventivo_page, page_id)
     progetto_page = notion_client.create_page(progetti_db_id, progetto_properties)
     progetto_page_id = progetto_page["id"]
+    logger.info("preventivo %s: creato progetto %s", page_id, progetto_page_id)
 
     scadenza_iso = (date.today() + timedelta(days=TASK_DUE_DAYS)).isoformat()
     prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY)
+    logger.info("preventivo %s: %d prestazioni da processare", page_id, len(prestazione_ids))
 
     tasks_created = []
     entita_create = []
@@ -107,6 +113,7 @@ def avvia_progetto(payload, headers):
 
     for prestazione_id in prestazione_ids:
         if notion_client.is_page_trashed(prestazione_id):
+            logger.info("prestazione %s è nel cestino, saltata", prestazione_id)
             prestazioni_saltate.append(prestazione_id)
             continue
 
@@ -130,6 +137,21 @@ def avvia_progetto(payload, headers):
         )
         if entita_id:
             entita_create.append(entita_id)
+        logger.info(
+            "prestazione %s (%s): creata task %s, entità collegata %s",
+            prestazione_id,
+            tipologia,
+            task_page["id"],
+            entita_id,
+        )
+
+    logger.info(
+        "preventivo %s: completato, %d task create, %d entità create, %d prestazioni saltate",
+        page_id,
+        len(tasks_created),
+        len(entita_create),
+        len(prestazioni_saltate),
+    )
 
     return {
         "ok": True,

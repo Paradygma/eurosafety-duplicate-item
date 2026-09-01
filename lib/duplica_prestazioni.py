@@ -1,7 +1,10 @@
 import os
 
 from lib import genera_preventivo, notion_client, notion_props
+from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
+
+logger = get_logger(__name__)
 
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
@@ -46,10 +49,17 @@ def _listino_ids_already_covered(preventivo_page):
 def duplica_prestazioni(payload, headers):
     check_shared_secret(headers, payload)
     page_id = extract_page_id(payload)
+    logger.info("duplica_prestazioni avviato per preventivo %s", page_id)
 
     preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
     covered_listino_ids = _listino_ids_already_covered(preventivo_page)
+    logger.info(
+        "preventivo %s: %d voci da listino, %d già coperte da prestazioni esistenti",
+        page_id,
+        len(listino_ids),
+        len(covered_listino_ids),
+    )
 
     prestazioni_db_id = os.environ["PRESTAZIONI_DATABASE_ID"]
 
@@ -64,8 +74,11 @@ def duplica_prestazioni(payload, headers):
         properties = _build_prestazione_properties(listino_page, page_id)
         new_page = notion_client.create_page(prestazioni_db_id, properties)
         created.append(new_page["id"])
+    logger.info("preventivo %s: %d prestazioni create, %d saltate", page_id, len(created), len(skipped))
 
+    logger.info("preventivo %s: avvio generazione documento", page_id)
     doc_result = genera_preventivo.genera_preventivo(page_id)
+    logger.info("preventivo %s: documento generato -> %s", page_id, doc_result["pdf_url"])
 
     return {
         "ok": True,
