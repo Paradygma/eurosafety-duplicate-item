@@ -88,3 +88,15 @@ def create_page(database_id, properties):
     if not resp.ok:
         raise NotionError(f"CREATE page in database {database_id} failed: {resp.status_code} {resp.text}")
     return resp.json()
+
+
+def update_page(page_id, properties):
+    resp = requests.patch(
+        f"{BASE_URL}/pages/{page_id}",
+        headers=_headers(),
+        json={"properties": properties},
+        timeout=15,
+    )
+    if not resp.ok:
+        raise NotionError(f"UPDATE page {page_id} failed: {resp.status_code} {resp.text}")
+    return resp.json()

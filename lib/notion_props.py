@@ -24,4 +24,22 @@ def property_value(prop):
     if ptype == "status":
         st = prop.get("status")
         return st.get("name") if st else ""
+    if ptype == "date":
+        d = prop.get("date")
+        return d.get("start") if d else None
+    if ptype == "url":
+        return prop.get("url")
+    if ptype == "formula":
+        formula = prop.get("formula") or {}
+        ftype = formula.get("type")
+        if ftype == "string":
+            return formula.get("string")
+        if ftype == "number":
+            return formula.get("number")
+        if ftype == "boolean":
+            return formula.get("boolean")
+        if ftype == "date":
+            d = formula.get("date")
+            return d.get("start") if d else None
+        return None
     raise ValueError(f"Unsupported Notion property type: {ptype}")

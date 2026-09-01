@@ -1,6 +1,6 @@
 import os
 
-from lib import notion_client, notion_props
+from lib import genera_preventivo, notion_client, notion_props
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
 
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
@@ -65,9 +65,13 @@ def duplica_prestazioni(payload, headers):
         new_page = notion_client.create_page(prestazioni_db_id, properties)
         created.append(new_page["id"])
 
+    doc_result = genera_preventivo.genera_preventivo(page_id)
+
     return {
         "ok": True,
         "preventivo_page_id": page_id,
         "created": created,
         "skipped": skipped,
+        "doc_url": doc_result["doc_url"],
+        "pdf_url": doc_result["pdf_url"],
     }

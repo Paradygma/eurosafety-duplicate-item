@@ -1,0 +1,143 @@
+"""Google Drive/Docs helpers for generating the preventivo document.
+
+Auth: service account credentials from GOOGLE_SERVICE_ACCOUNT_JSON (full JSON,
+one line). The service account must be a member (with content-manager access)
+of the Shared Drive that holds the template and the destination folder.
+"""
+
+import io
+import json
+import os
+
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseUpload
+
+SCOPES = ["https://www.googleapis.com/auth/drive"]
+
+
+def _credentials():
+    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    return service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+
+
+def _drive():
+    return build("drive", "v3", credentials=_credentials(), cache_discovery=False)
+
+
+def _docs():
+    return build("docs", "v1", credentials=_credentials(), cache_discovery=False)
+
+
+def copy_template(template_id, folder_id, name):
+    result = (
+        _drive()
+        .files()
+        .copy(fileId=template_id, body={"name": name, "parents": [folder_id]}, supportsAllDrives=True, fields="id")
+        .execute()
+    )
+    return result["id"]
+
+
+def trash_file(file_id):
+    """Best-effort: un file già cestinato o non più accessibile non deve bloccare
+    la rigenerazione del preventivo."""
+    if not file_id:
+        return
+    try:
+        _drive().files().update(fileId=file_id, body={"trashed": True}, supportsAllDrives=True).execute()
+    except Exception:
+        pass
+
+
+def export_pdf(doc_id, name, folder_id):
+    pdf_bytes = _drive().files().export(fileId=doc_id, mimeType="application/pdf").execute()
+    media = MediaIoBaseUpload(io.BytesIO(pdf_bytes), mimetype="application/pdf", resumable=False)
+    result = (
+        _drive()
+        .files()
+        .create(
+            body={"name": name, "parents": [folder_id], "mimeType": "application/pdf"},
+            media_body=media,
+            supportsAllDrives=True,
+            fields="id",
+        )
+        .execute()
+    )
+    return result["id"]
+
+
+def replace_simple_tags(doc_id, tag_values):
+    """tag_values: {tag senza graffe: valore}. Sostituisce ovunque nel doc (fuori
+    tabella) via replaceAllText: sicuro perché ogni tag compare una sola volta."""
+    requests = [
+        {
+            "replaceAllText": {
+                "containsText": {"text": "{{" + tag + "}}", "matchCase": True},
+                "replaceText": value or "",
+            }
+        }
+        for tag, value in tag_values.items()
+    ]
+    _docs().documents().batchUpdate(documentId=doc_id, body={"requests": requests}).execute()
+
+
+def _find_table(document):
+    for element in document.get("body", {}).get("content", []):
+        if "table" in element:
+            return element
+    return None
+
+
+def fill_service_table(doc_id, rows):
+    """rows: lista di dict {"servizio", "descrizione", "importo"} (stringhe già
+    formattate). Duplica la riga-template quante volte serve e scrive i valori
+    direttamente per indice, senza passare da replaceAllText (i 3 tag della
+    tabella sono identici su ogni riga, quindi non distinguibili da replaceAllText)."""
+    docs = _docs()
+    document = docs.documents().get(documentId=doc_id).execute()
+    table = _find_table(document)
+    if table is None:
+        raise RuntimeError("Nessuna tabella trovata nel template del preventivo")
+
+    existing_rows = len(table["table"]["tableRows"])
+    missing_rows = len(rows) - existing_rows
+    if missing_rows > 0:
+        insert_requests = [
+            {
+                "insertTableRow": {
+                    "tableCellLocation": {
+                        "tableStartLocation": {"index": table["startIndex"]},
+                        "rowIndex": 0,
+                        "columnIndex": 0,
+                    },
+                    "insertBelow": True,
+                }
+            }
+            for _ in range(missing_rows)
+        ]
+        docs.documents().batchUpdate(documentId=doc_id, body={"requests": insert_requests}).execute()
+        document = docs.documents().get(documentId=doc_id).execute()
+        table = _find_table(document)
+
+    table_rows = table["table"]["tableRows"]
+
+    # Raccogliamo le modifiche e le applichiamo dall'indice più alto al più basso:
+    # ogni insert/delete sposta gli indici successivi nel documento, quindi si
+    # procede da fondo pagina verso l'inizio per non doverli ricalcolare.
+    cell_edits = []
+    for row, data in zip(table_rows, rows):
+        for cell, value in zip(row["tableCells"], (data["servizio"], data["descrizione"], data["importo"])):
+            content = cell["content"]
+            start = content[0]["startIndex"]
+            end = content[-1]["endIndex"] - 1  # esclude il carattere di fine paragrafo
+            cell_edits.append((start, end, value))
+
+    cell_edits.sort(key=lambda edit: edit[0], reverse=True)
+    requests = []
+    for start, end, value in cell_edits:
+        if end > start:
+            requests.append({"deleteContentRange": {"range": {"startIndex": start, "endIndex": end}}})
+        requests.append({"insertText": {"location": {"index": start}, "text": value}})
+
+    docs.documents().batchUpdate(documentId=doc_id, body={"requests": requests}).execute()
