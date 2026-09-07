@@ -15,6 +15,7 @@ PROGETTO_DEL_PREVENTIVO_PROPERTY = "Progetto"
 TASK_PROGETTO_PROPERTY = "Progetto"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
+TASK_AZIENDE_PROPERTY = "Aziende"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
 TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
@@ -58,7 +59,9 @@ def _build_progetto_properties(preventivo_page, preventivo_page_id):
     return properties
 
 
-def _build_task_properties(prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia):
+def _build_task_properties(
+    prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia, importo, azienda_ids
+):
     properties = {
         "Task": {"title": [{"text": {"content": prestazione_title}}]},
         "Progetto": _relation_property([progetto_page_id]),
@@ -69,6 +72,11 @@ def _build_task_properties(prestazione_id, prestazione_title, progetto_page_id, 
     tipo_attivita = TIPOLOGIA_TO_TIPO_ATTIVITA.get(tipologia)
     if tipo_attivita:
         properties["Tipo Attività"] = {"select": {"name": tipo_attivita}}
+    if importo is not None:
+        properties["Importo"] = {"number": importo}
+    if azienda_ids:
+        # "Aziende" su Task ha limit 1: portiamo solo la prima azienda del Preventivo.
+        properties[TASK_AZIENDE_PROPERTY] = _relation_property(azienda_ids[:1])
     return properties
 
 
@@ -194,6 +202,7 @@ def avvia_progetto(payload, headers):
 
         prestazione_props = prestazione_page.get("properties", {})
         prestazione_title = notion_props.property_value(prestazione_props.get("Prestazione")) or "Prestazione"
+        prestazione_importo = notion_props.property_value(prestazione_props.get("Importo"))
 
         listino_ids = notion_client.relation_ids(prestazione_page, LISTINO_PRESTAZIONI_PROPERTY)
         tipologia = None
@@ -203,7 +212,13 @@ def avvia_progetto(payload, headers):
         is_sopralluogo = tipologia == TIPOLOGIA_SOPRALLUOGO
 
         task_properties = _build_task_properties(
-            prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia
+            prestazione_id,
+            prestazione_title,
+            progetto_page_id,
+            scadenza_iso,
+            tipologia,
+            prestazione_importo,
+            azienda_ids,
         )
         task_page = notion_client.create_page(task_db_id, task_properties)
         tasks_created.append(task_page["id"])
