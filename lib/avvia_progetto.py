@@ -104,10 +104,13 @@ def _progetto_esistente(preventivo_page):
     return None
 
 
-def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, scadenza_iso):
+def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, scadenza_iso, azienda_ids):
     """Crea il Documento/Corso/Incarico che deriva dalla Prestazione, collegato sia
     al Progetto che alla Task appena creata (relation a due vie su ciascun database:
-    Documenti.Task / Corsi.Task / Incarichi.Task popolano in automatico la Task)."""
+    Documenti.Task / Corsi.Task / Incarichi.Task popolano in automatico la Task).
+    Documenti e Corsi hanno un campo Azienda: lo popoliamo dalla stessa azienda del
+    Preventivo/Progetto invece di lasciarlo da ricompilare a mano. Incarichi non ha
+    questo campo nello schema."""
     if tipologia == "Documento":
         database_id = os.environ["DOCUMENTI_DATABASE_ID"]
         properties = {
@@ -115,6 +118,8 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
             "Progetto": _relation_property([progetto_page_id]),
             "Task": _relation_property([task_page_id]),
         }
+        if azienda_ids:
+            properties["Azienda"] = _relation_property(azienda_ids)
     elif tipologia == "Corso":
         database_id = os.environ["CORSI_DATABASE_ID"]
         properties = {
@@ -122,6 +127,8 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
             "Progetto": _relation_property([progetto_page_id]),
             "Task": _relation_property([task_page_id]),
         }
+        if azienda_ids:
+            properties["Azienda"] = _relation_property(azienda_ids)
     elif tipologia == "Incarico":
         database_id = os.environ["INCARICHI_DATABASE_ID"]
         properties = {
@@ -224,7 +231,7 @@ def avvia_progetto(payload, headers):
         tasks_created.append(task_page["id"])
 
         entita_id = _create_entita_collegata(
-            tipologia, prestazione_title, progetto_page_id, task_page["id"], scadenza_iso
+            tipologia, prestazione_title, progetto_page_id, task_page["id"], scadenza_iso, azienda_ids
         )
         if entita_id:
             entita_create.append(entita_id)
