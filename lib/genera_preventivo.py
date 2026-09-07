@@ -36,6 +36,19 @@ def _extract_drive_file_id(url):
     return None
 
 
+def _redattore_preventivo(props):
+    name, email = notion_props.created_by_value(props.get("Created by"))
+    if not name:
+        return ""
+    if email:
+        return f"{name} ({email})"
+    logger.warning(
+        "email del redattore non disponibile: verifica che l'integrazione Notion abbia "
+        "la capability 'Read user information including email addresses' abilitata"
+    )
+    return name
+
+
 def _azienda_nome(preventivo_page):
     azienda_ids = notion_client.relation_ids(preventivo_page, AZIENDA_PROPERTY)
     if not azienda_ids:
@@ -80,6 +93,7 @@ def genera_preventivo(preventivo_page_id):
     data_preventivo = _formatted_date(notion_props.property_value(props.get("Data Preventivo")))
     scadenza_preventivo = _formatted_date(notion_props.property_value(props.get("Scadenza Offerta")))
     modalita_pagamento = notion_props.property_value(props.get("Modalità di Pagamento")) or "Da definire"
+    redattore_preventivo = _redattore_preventivo(props)
 
     prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_PROPERTY)
     rows = _prestazioni_rows(prestazione_ids)
@@ -104,6 +118,7 @@ def genera_preventivo(preventivo_page_id):
             "data_preventivo": data_preventivo,
             "scadenza_preventivo": scadenza_preventivo,
             "modalità_di_pagamento": modalita_pagamento,
+            "redattore_preventivo": redattore_preventivo,
         },
     )
     logger.info("preventivo %s: tag semplici sostituiti in %s", preventivo_page_id, doc_id)

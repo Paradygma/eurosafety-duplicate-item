@@ -43,3 +43,15 @@ def property_value(prop):
             return d.get("start") if d else None
         return None
     raise ValueError(f"Unsupported Notion property type: {ptype}")
+
+
+def created_by_value(prop):
+    """Return (name, email) for a 'created_by' property. email è None se
+    l'integrazione Notion non ha la capability 'Read user email addresses'
+    abilitata (senza quella, l'API omette il campo person.email)."""
+    if prop is None or prop.get("type") != "created_by":
+        return None, None
+    user = prop.get("created_by") or {}
+    name = user.get("name")
+    email = (user.get("person") or {}).get("email")
+    return name, email
