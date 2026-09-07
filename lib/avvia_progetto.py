@@ -12,19 +12,21 @@ PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 AZIENDA_PROPERTY = "Azienda"
 LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
 PROGETTO_DEL_PREVENTIVO_PROPERTY = "Progetto"
+TASK_PROGETTO_PROPERTY = "Progetto"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
-TIPO_PRESTAZIONE_SOPRALLUOGO = "Sopralluogo/Verifica"
+TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
 
-# La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico") decide sia
-# il Tipo Attività della Task (dove esiste un'opzione corrispondente) sia quale
-# entità collegata creare. "Incarico" non ha un'opzione dedicata in Tipo
-# Attività, quindi la Task resta con Tipo Attività vuoto in quel caso.
+# La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico"/"Sopralluogo")
+# decide sia il Tipo Attività della Task (dove esiste un'opzione corrispondente)
+# sia quale entità collegata creare. "Incarico" non ha un'opzione dedicata in
+# Tipo Attività, quindi la Task resta con Tipo Attività vuoto in quel caso.
 TIPOLOGIA_TO_TIPO_ATTIVITA = {
     "Documento": "Documento",
     "Corso": "Corso",
+    TIPOLOGIA_SOPRALLUOGO: "Sopralluogo",
 }
 
 
@@ -70,11 +72,19 @@ def _build_task_properties(prestazione_id, prestazione_title, progetto_page_id, 
     return properties
 
 
-def _prestazione_gia_processata(prestazione_page):
-    """True se questa Prestazione ha già una Task collegata (non nel cestino),
-    cioè se avvia_progetto l'ha già processata in un run precedente."""
+def _prestazione_gia_processata(prestazione_page, progetto_page_id):
+    """True se questa Prestazione ha già una Task collegata (non nel cestino) al
+    Progetto corrente: se il vecchio Progetto è stato cancellato e se ne è
+    creato uno nuovo, le vecchie Task restano ma non contano più come 'già
+    processate' per il nuovo Progetto (Notion non le cancella a cascata)."""
     task_ids = notion_client.relation_ids(prestazione_page, PRESTAZIONE_TASK_PROPERTY)
-    return any(not notion_client.is_page_trashed(task_id) for task_id in task_ids)
+    for task_id in task_ids:
+        if notion_client.is_page_trashed(task_id):
+            continue
+        task_page = notion_client.get_page(task_id)
+        if progetto_page_id in notion_client.relation_ids(task_page, TASK_PROGETTO_PROPERTY):
+            return True
+    return False
 
 
 def _progetto_esistente(preventivo_page):
@@ -120,9 +130,9 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
 
 
 def _create_sopralluogo(titolo, progetto_page_id, azienda_ids, data_sopralluogo_iso):
-    """Crea il Sopralluogo che deriva da una Prestazione con Tipo Prestazione =
-    'Sopralluogo/Verifica', con data fissata a SOPRALLUOGO_DUE_MONTHS mesi dopo
-    la generazione del progetto."""
+    """Crea il Sopralluogo che deriva da una Prestazione la cui voce di Listino
+    ha Tipologia = 'Sopralluogo', con data fissata a SOPRALLUOGO_DUE_MONTHS mesi
+    dopo la generazione del progetto."""
     database_id = os.environ["SOPRALLUOGHI_DATABASE_ID"]
     properties = {
         "Sopralluogo": {"title": [{"text": {"content": titolo}}]},
@@ -177,27 +187,24 @@ def avvia_progetto(payload, headers):
 
         prestazione_page = notion_client.get_page(prestazione_id)
 
-        if _prestazione_gia_processata(prestazione_page):
-            logger.info("prestazione %s già processata in un run precedente, saltata", prestazione_id)
+        if _prestazione_gia_processata(prestazione_page, progetto_page_id):
+            logger.info("prestazione %s già processata per questo progetto, saltata", prestazione_id)
             prestazioni_gia_processate.append(prestazione_id)
             continue
 
         prestazione_props = prestazione_page.get("properties", {})
         prestazione_title = notion_props.property_value(prestazione_props.get("Prestazione")) or "Prestazione"
-        tipo_prestazione = notion_props.property_value(prestazione_props.get("Tipo Prestazione"))
-        is_sopralluogo = tipo_prestazione == TIPO_PRESTAZIONE_SOPRALLUOGO
 
         listino_ids = notion_client.relation_ids(prestazione_page, LISTINO_PRESTAZIONI_PROPERTY)
         tipologia = None
         if listino_ids:
             listino_page = notion_client.get_page(listino_ids[0])
             tipologia = notion_props.property_value(listino_page.get("properties", {}).get("Tipologia"))
+        is_sopralluogo = tipologia == TIPOLOGIA_SOPRALLUOGO
 
         task_properties = _build_task_properties(
             prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia
         )
-        if is_sopralluogo:
-            task_properties["Tipo Attività"] = {"select": {"name": "Sopralluogo"}}
         task_page = notion_client.create_page(task_db_id, task_properties)
         tasks_created.append(task_page["id"])
 
