@@ -167,6 +167,10 @@ def fill_service_table(doc_id, rows):
     for start, end, value in cell_edits:
         if end > start:
             requests.append({"deleteContentRange": {"range": {"startIndex": start, "endIndex": end}}})
-        requests.append({"insertText": {"location": {"index": start}, "text": value}})
+        # L'API Docs rifiuta insertText con testo vuoto: se il valore è vuoto
+        # (es. Descrizione non compilata su Notion) basta aver cancellato il
+        # placeholder sopra, non c'è nulla da inserire al suo posto.
+        if value:
+            requests.append({"insertText": {"location": {"index": start}, "text": value}})
 
     docs.documents().batchUpdate(documentId=doc_id, body={"requests": requests}).execute()
