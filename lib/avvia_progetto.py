@@ -11,6 +11,9 @@ logger = get_logger(__name__)
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 AZIENDA_PROPERTY = "Azienda"
 LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
+PROGETTO_DEL_PREVENTIVO_PROPERTY = "Progetto"
+PRESTAZIONE_TASK_PROPERTY = "Task"
+TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
 TIPO_PRESTAZIONE_SOPRALLUOGO = "Sopralluogo/Verifica"
@@ -53,10 +56,11 @@ def _build_progetto_properties(preventivo_page, preventivo_page_id):
     return properties
 
 
-def _build_task_properties(prestazione_title, progetto_page_id, scadenza_iso, tipologia):
+def _build_task_properties(prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia):
     properties = {
         "Task": {"title": [{"text": {"content": prestazione_title}}]},
         "Progetto": _relation_property([progetto_page_id]),
+        TASK_PRESTAZIONI_PROPERTY: _relation_property([prestazione_id]),
         "Data Scadenza": {"date": {"start": scadenza_iso}},
         "Stato": {"status": {"name": "Da fare"}},
     }
@@ -64,6 +68,22 @@ def _build_task_properties(prestazione_title, progetto_page_id, scadenza_iso, ti
     if tipo_attivita:
         properties["Tipo Attività"] = {"select": {"name": tipo_attivita}}
     return properties
+
+
+def _prestazione_gia_processata(prestazione_page):
+    """True se questa Prestazione ha già una Task collegata (non nel cestino),
+    cioè se avvia_progetto l'ha già processata in un run precedente."""
+    task_ids = notion_client.relation_ids(prestazione_page, PRESTAZIONE_TASK_PROPERTY)
+    return any(not notion_client.is_page_trashed(task_id) for task_id in task_ids)
+
+
+def _progetto_esistente(preventivo_page):
+    """Id del primo Progetto non cestinato già collegato a questo Preventivo,
+    se esiste (per riusarlo invece di crearne uno nuovo ad ogni click)."""
+    for progetto_id in notion_client.relation_ids(preventivo_page, PROGETTO_DEL_PREVENTIVO_PROPERTY):
+        if not notion_client.is_page_trashed(progetto_id):
+            return progetto_id
+    return None
 
 
 def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, scadenza_iso):
@@ -129,10 +149,14 @@ def avvia_progetto(payload, headers):
 
     azienda_ids = notion_client.relation_ids(preventivo_page, AZIENDA_PROPERTY)
 
-    progetto_properties = _build_progetto_properties(preventivo_page, page_id)
-    progetto_page = notion_client.create_page(progetti_db_id, progetto_properties)
-    progetto_page_id = progetto_page["id"]
-    logger.info("preventivo %s: creato progetto %s", page_id, progetto_page_id)
+    progetto_page_id = _progetto_esistente(preventivo_page)
+    if progetto_page_id:
+        logger.info("preventivo %s: riuso progetto esistente %s", page_id, progetto_page_id)
+    else:
+        progetto_properties = _build_progetto_properties(preventivo_page, page_id)
+        progetto_page = notion_client.create_page(progetti_db_id, progetto_properties)
+        progetto_page_id = progetto_page["id"]
+        logger.info("preventivo %s: creato progetto %s", page_id, progetto_page_id)
 
     scadenza_iso = (date.today() + timedelta(days=TASK_DUE_DAYS)).isoformat()
     sopralluogo_iso = _add_months(date.today(), SOPRALLUOGO_DUE_MONTHS).isoformat()
@@ -143,6 +167,7 @@ def avvia_progetto(payload, headers):
     entita_create = []
     sopralluoghi_create = []
     prestazioni_saltate = []
+    prestazioni_gia_processate = []
 
     for prestazione_id in prestazione_ids:
         if notion_client.is_page_trashed(prestazione_id):
@@ -151,6 +176,12 @@ def avvia_progetto(payload, headers):
             continue
 
         prestazione_page = notion_client.get_page(prestazione_id)
+
+        if _prestazione_gia_processata(prestazione_page):
+            logger.info("prestazione %s già processata in un run precedente, saltata", prestazione_id)
+            prestazioni_gia_processate.append(prestazione_id)
+            continue
+
         prestazione_props = prestazione_page.get("properties", {})
         prestazione_title = notion_props.property_value(prestazione_props.get("Prestazione")) or "Prestazione"
         tipo_prestazione = notion_props.property_value(prestazione_props.get("Tipo Prestazione"))
@@ -162,7 +193,9 @@ def avvia_progetto(payload, headers):
             listino_page = notion_client.get_page(listino_ids[0])
             tipologia = notion_props.property_value(listino_page.get("properties", {}).get("Tipologia"))
 
-        task_properties = _build_task_properties(prestazione_title, progetto_page_id, scadenza_iso, tipologia)
+        task_properties = _build_task_properties(
+            prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia
+        )
         if is_sopralluogo:
             task_properties["Tipo Attività"] = {"select": {"name": "Sopralluogo"}}
         task_page = notion_client.create_page(task_db_id, task_properties)
@@ -189,11 +222,13 @@ def avvia_progetto(payload, headers):
         )
 
     logger.info(
-        "preventivo %s: completato, %d task create, %d entità create, %d sopralluoghi creati, %d prestazioni saltate",
+        "preventivo %s: completato, %d task create, %d entità create, %d sopralluoghi creati, "
+        "%d prestazioni già processate, %d prestazioni saltate",
         page_id,
         len(tasks_created),
         len(entita_create),
         len(sopralluoghi_create),
+        len(prestazioni_gia_processate),
         len(prestazioni_saltate),
     )
 
@@ -204,5 +239,6 @@ def avvia_progetto(payload, headers):
         "tasks_created": tasks_created,
         "entita_create": entita_create,
         "sopralluoghi_create": sopralluoghi_create,
+        "prestazioni_gia_processate": prestazioni_gia_processate,
         "prestazioni_saltate": prestazioni_saltate,
     }
