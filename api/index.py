@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from lib.avvia_progetto import avvia_progetto
-from lib.duplica_prestazioni import duplica_prestazioni
+from lib.crea_preventivo import crea_preventivo
 from lib.logging_utils import get_logger
 from lib.webhook_utils import dispatch
 
@@ -17,7 +17,7 @@ logger = get_logger(__name__)
 # qualunque URL /api/..., arrivano a questo stesso handler. Lo smistamento
 # alla logica giusta avviene qui in base a self.path.
 ROUTES = {
-    "/api/duplica_prestazioni": duplica_prestazioni,
+    "/api/crea_preventivo": crea_preventivo,
     "/api/avvia_progetto": avvia_progetto,
 }
 

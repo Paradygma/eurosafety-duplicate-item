@@ -21,7 +21,6 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     properties = {
         "Prestazione": {"title": [{"text": {"content": prestazione}}]},
         "Descrizione": {"rich_text": [{"text": {"content": descrizione}}] if descrizione else []},
-        "Stato": {"status": {"name": "Bozza"}},
         "Preventivo": {"relation": [{"id": preventivo_page_id}]},
         "Listino Prestazioni": {"relation": [{"id": listino_page["id"]}]},
     }
@@ -46,10 +45,10 @@ def _listino_ids_already_covered(preventivo_page):
     return covered
 
 
-def duplica_prestazioni(payload, headers):
+def crea_preventivo(payload, headers):
     check_shared_secret(headers, payload)
     page_id = extract_page_id(payload)
-    logger.info("duplica_prestazioni avviato per preventivo %s", page_id)
+    logger.info("crea_preventivo avviato per preventivo %s", page_id)
 
     preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)

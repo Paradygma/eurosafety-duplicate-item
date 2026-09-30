@@ -1,11 +1,11 @@
-# Duplica Prestazioni - EUROSAFETY
+# Crea Preventivo - EUROSAFETY
 
 Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (Python) → per ogni voce collegata in **"Voci da Listino (Bozza)"**, crea una riga reale nel database **Prestazioni**, collegata al preventivo e alla voce di listino d'origine.
 
 ## Flusso
 
 1. In Notion, sulla pagina Preventivo, si selezionano voci del listino nella relation **Voci da Listino (Bozza)**.
-2. Si preme il bottone (automazione "Send webhook") → POST a `/api/duplica_prestazioni`.
+2. Si preme il bottone (automazione "Send webhook") → POST a `/api/crea_preventivo`.
 3. L'endpoint legge il Preventivo, itera le voci di listino collegate:
    - se **questo stesso Preventivo** ha già una prestazione **non cestinata** collegata a quella voce di listino, viene **saltata** (idempotenza: rilanciare il bottone non duplica righe già create per lo stesso preventivo; se la prestazione collegata è stata cestinata, viene ricreata). La stessa voce di listino può invece essere riusata liberamente su preventivi diversi — il controllo è sempre relativo al preventivo corrente, non globale sulla voce di listino.
    - altrimenti crea una pagina in Prestazioni con:
@@ -13,7 +13,6 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
      - `Descrizione` = descrizione copiata
      - `Importo` = Prezzo di Riferimento del listino (valore di partenza, modificabile dopo)
      - `Tipo Prestazione` = Tipo del listino
-     - `Stato` = `Bozza`
      - `Preventivo` = relation verso la pagina Preventivo
      - `Listino Prestazioni` = relation verso la voce di listino (popola in automatico, essendo relation a due vie, anche "Prestazioni" lato Listino)
 4. Risposta JSON con id delle pagine create e delle voci saltate.
@@ -44,7 +43,7 @@ Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il P
    - se la Prestazione non ha una voce di Listino collegata (o senza Tipologia), viene creata solo la Task, senza entità aggiuntiva.
 5. Risposta JSON con id del Progetto, delle Task/entità create e delle Prestazioni saltate (cestinate).
 
-**Nota bene:** a differenza di `duplica_prestazioni`, questo endpoint **non è idempotente** — non esiste un modo per Notion di sapere quali Task/Documenti/Corsi/Incarichi sono già stati generati da una Prestazione, quindi premere il bottone più volte sullo stesso Preventivo duplica Progetto, Task ed entità collegate. Il bottone va pensato per essere premuto una sola volta.
+**Nota bene:** a differenza di `crea_preventivo`, questo endpoint **non è idempotente** — non esiste un modo per Notion di sapere quali Task/Documenti/Corsi/Incarichi sono già stati generati da una Prestazione, quindi premere il bottone più volte sullo stesso Preventivo duplica Progetto, Task ed entità collegate. Il bottone va pensato per essere premuto una sola volta.
 
 ## Setup
 
@@ -53,7 +52,7 @@ Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il P
 - Crea (o riusa) una **internal integration** → copia il token come `NOTION_TOKEN`.
 - Condividi con l'integrazione i database: **Listino Prestazioni Standard**, **Prestazioni**, **Preventivi**, **Progetti**, **Task**, **Documenti**, **Corsi**, **Incarichi** — tutti EUROSAFETY.
 - Sul database Preventivi:
-  - bottone **"Trasforma in Prestazioni"** (Send webhook) → `https://<progetto>.vercel.app/api/duplica_prestazioni`, body `{"page_id": "{{Page ID}}", "secret": "<WEBHOOK_SHARED_SECRET>"}`
+  - bottone **"Crea / Aggiorna Preventivo"** (Send webhook) → `https://<progetto>.vercel.app/api/crea_preventivo`, body `{"page_id": "{{Page ID}}", "secret": "<WEBHOOK_SHARED_SECRET>"}`
   - bottone **"Avvia Progetto"** (già presente come property Button sul database, azione da configurare) → **Send webhook** verso `https://<progetto>.vercel.app/api/avvia_progetto`, stesso body JSON
 
 ### 2. Vercel
@@ -73,8 +72,8 @@ vercel deploy
 
 ## Note
 
-- Il runtime Python di Vercel usato da questo progetto espone **un solo entrypoint per l'intero progetto** ([tool.vercel] in `pyproject.toml`, attualmente `api.index:handler`), non un file = una function come in Node. Entrambi gli endpoint sono quindi serviti da un unico handler in `api/index.py` che smista in base a `self.path` verso `lib/duplica_prestazioni.py` e `lib/avvia_progetto.py`. Se in futuro serve un terzo endpoint, va aggiunta la logica in `lib/` e una nuova voce in `ROUTES` dentro `api/index.py` — **non** un nuovo file in `api/` con la sua classe `handler`, altrimenti il build fallisce ("No python entrypoint found... found potential entrypoints").
+- Il runtime Python di Vercel usato da questo progetto espone **un solo entrypoint per l'intero progetto** ([tool.vercel] in `pyproject.toml`, attualmente `api.index:handler`), non un file = una function come in Node. Entrambi gli endpoint sono quindi serviti da un unico handler in `api/index.py` che smista in base a `self.path` verso `lib/crea_preventivo.py` e `lib/avvia_progetto.py`. Se in futuro serve un terzo endpoint, va aggiunta la logica in `lib/` e una nuova voce in `ROUTES` dentro `api/index.py` — **non** un nuovo file in `api/` con la sua classe `handler`, altrimenti il build fallisce ("No python entrypoint found... found potential entrypoints").
 - Gli endpoint usano l'API REST di Notion (`requests`), versione `2022-06-28`, stesso approccio del webhook "genera preventivo" esistente nel progetto `generaPreventivoITE` (non toccato da questo repo).
 - `WEBHOOK_SHARED_SECRET` viene verificato sia da header `X-Webhook-Secret` sia dal campo `secret` nel body JSON (Notion non permette header custom sui bottoni "Send webhook", solo body).
 - Nessun limite sul numero di prestazioni collegabili a un preventivo.
-- Il bottone "Trasforma in Prestazioni" può essere premuto più volte in sicurezza: le voci già trasformate vengono saltate. Il bottone "Avvia Progetto" no (vedi sopra).
+- Il bottone "Crea / Aggiorna Preventivo" può essere premuto più volte in sicurezza: le voci già trasformate vengono saltate. Il bottone "Avvia Progetto" no (vedi sopra).
