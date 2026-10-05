@@ -15,18 +15,16 @@ PROGETTO_DEL_PREVENTIVO_PROPERTY = "Progetto"
 TASK_PROGETTO_PROPERTY = "Progetto"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
-TASK_AZIENDE_PROPERTY = "Aziende"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
 TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
 
 # La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico"/"Sopralluogo")
-# decide sia il Tipo Attività della Task (dove esiste un'opzione corrispondente)
-# sia quale entità collegata creare. "Incarico" non ha un'opzione dedicata in
-# Tipo Attività, quindi la Task resta con Tipo Attività vuoto in quel caso.
+# decide sia il Tipo Task della Task sia quale entità collegata creare.
 TIPOLOGIA_TO_TIPO_ATTIVITA = {
     "Documento": "Documento",
     "Corso": "Corso",
+    "Incarico": "Incarico",
     TIPOLOGIA_SOPRALLUOGO: "Sopralluogo",
 }
 
@@ -59,9 +57,7 @@ def _build_progetto_properties(preventivo_page, preventivo_page_id):
     return properties
 
 
-def _build_task_properties(
-    prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia, importo, azienda_ids
-):
+def _build_task_properties(prestazione_id, prestazione_title, progetto_page_id, scadenza_iso, tipologia, importo):
     properties = {
         "Task": {"title": [{"text": {"content": prestazione_title}}]},
         "Progetto": _relation_property([progetto_page_id]),
@@ -71,12 +67,9 @@ def _build_task_properties(
     }
     tipo_attivita = TIPOLOGIA_TO_TIPO_ATTIVITA.get(tipologia)
     if tipo_attivita:
-        properties["Tipo Attività"] = {"select": {"name": tipo_attivita}}
+        properties["Tipo Task"] = {"select": {"name": tipo_attivita}}
     if importo is not None:
         properties["Importo"] = {"number": importo}
-    if azienda_ids:
-        # "Aziende" su Task ha limit 1: portiamo solo la prima azienda del Preventivo.
-        properties[TASK_AZIENDE_PROPERTY] = _relation_property(azienda_ids[:1])
     return properties
 
 
@@ -104,13 +97,10 @@ def _progetto_esistente(preventivo_page):
     return None
 
 
-def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, scadenza_iso, azienda_ids):
+def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, scadenza_iso):
     """Crea il Documento/Corso/Incarico che deriva dalla Prestazione, collegato sia
     al Progetto che alla Task appena creata (relation a due vie su ciascun database:
-    Documenti.Task / Corsi.Task / Incarichi.Task popolano in automatico la Task).
-    Documenti e Corsi hanno un campo Azienda: lo popoliamo dalla stessa azienda del
-    Preventivo/Progetto invece di lasciarlo da ricompilare a mano. Incarichi non ha
-    questo campo nello schema."""
+    Documenti.Task / Corsi.Task / Incarichi.Task popolano in automatico la Task)."""
     if tipologia == "Documento":
         database_id = os.environ["DOCUMENTI_DATABASE_ID"]
         properties = {
@@ -118,8 +108,6 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
             "Progetto": _relation_property([progetto_page_id]),
             "Task": _relation_property([task_page_id]),
         }
-        if azienda_ids:
-            properties["Azienda"] = _relation_property(azienda_ids)
     elif tipologia == "Corso":
         database_id = os.environ["CORSI_DATABASE_ID"]
         properties = {
@@ -127,15 +115,13 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
             "Progetto": _relation_property([progetto_page_id]),
             "Task": _relation_property([task_page_id]),
         }
-        if azienda_ids:
-            properties["Azienda"] = _relation_property(azienda_ids)
     elif tipologia == "Incarico":
         database_id = os.environ["INCARICHI_DATABASE_ID"]
         properties = {
             "Incarico": {"title": [{"text": {"content": titolo}}]},
             "Progetto": _relation_property([progetto_page_id]),
             "Task": _relation_property([task_page_id]),
-            "Scadenza": {"date": {"start": scadenza_iso}},
+            "Data Scadenza": {"date": {"start": scadenza_iso}},
         }
     else:
         return None
@@ -144,7 +130,7 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
     return new_page["id"]
 
 
-def _create_sopralluogo(titolo, progetto_page_id, azienda_ids, data_sopralluogo_iso):
+def _create_sopralluogo(titolo, progetto_page_id, data_sopralluogo_iso):
     """Crea il Sopralluogo che deriva da una Prestazione la cui voce di Listino
     ha Tipologia = 'Sopralluogo', con data fissata a SOPRALLUOGO_DUE_MONTHS mesi
     dopo la generazione del progetto."""
@@ -155,8 +141,6 @@ def _create_sopralluogo(titolo, progetto_page_id, azienda_ids, data_sopralluogo_
         "Data Sopralluogo": {"date": {"start": data_sopralluogo_iso}},
         "Stato": {"select": {"name": "Programmato"}},
     }
-    if azienda_ids:
-        properties["Azienda"] = _relation_property(azienda_ids)
 
     new_page = notion_client.create_page(database_id, properties)
     return new_page["id"]
@@ -225,20 +209,19 @@ def avvia_progetto(payload, headers):
             scadenza_iso,
             tipologia,
             prestazione_importo,
-            azienda_ids,
         )
         task_page = notion_client.create_page(task_db_id, task_properties)
         tasks_created.append(task_page["id"])
 
         entita_id = _create_entita_collegata(
-            tipologia, prestazione_title, progetto_page_id, task_page["id"], scadenza_iso, azienda_ids
+            tipologia, prestazione_title, progetto_page_id, task_page["id"], scadenza_iso
         )
         if entita_id:
             entita_create.append(entita_id)
 
         sopralluogo_id = None
         if is_sopralluogo:
-            sopralluogo_id = _create_sopralluogo(prestazione_title, progetto_page_id, azienda_ids, sopralluogo_iso)
+            sopralluogo_id = _create_sopralluogo(prestazione_title, progetto_page_id, sopralluogo_iso)
             sopralluoghi_create.append(sopralluogo_id)
 
         logger.info(

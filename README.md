@@ -35,11 +35,11 @@ Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il P
    - `Progetto` = relation verso il Progetto appena creato
    - `Data Scadenza` = data odierna + 35 giorni
    - `Stato` = `Da fare`
-   - `Tipo Attività` = `Documento`/`Corso` se la `Tipologia` della voce di Listino collegata alla Prestazione corrisponde; vuoto per `Incarico` (nessuna opzione dedicata in Task)
+   - `Tipo Task` = `Documento`/`Corso`/`Incarico`/`Sopralluogo` in base alla `Tipologia` della voce di Listino collegata alla Prestazione (vuoto se la Prestazione non ha voce di Listino)
 4. In base alla stessa `Tipologia` (letta da `Prestazione.Listino Prestazioni → Tipologia`), crea una pagina collegata sia al Progetto che alla Task appena creata:
    - `Documento` → nuova pagina in **Documenti** (`Documento`, `Progetto`, `Task`)
    - `Corso` → nuova pagina in **Corsi** (`Corso`, `Progetto`, `Task`)
-   - `Incarico` → nuova pagina in **Incarichi** (`Incarico`, `Progetto`, `Task`, `Scadenza` = stessa data di scadenza della Task)
+   - `Incarico` → nuova pagina in **Incarichi** (`Incarico`, `Progetto`, `Task`, `Data Scadenza` = stessa data di scadenza della Task)
    - se la Prestazione non ha una voce di Listino collegata (o senza Tipologia), viene creata solo la Task, senza entità aggiuntiva.
 5. Risposta JSON con id del Progetto, delle Task/entità create e delle Prestazioni saltate (cestinate).
 
