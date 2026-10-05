@@ -2,7 +2,7 @@ import calendar
 import os
 from datetime import date, timedelta
 
-from lib import notion_client, notion_props
+from lib import notion_client, notion_props, numerazione
 from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
 
@@ -15,6 +15,7 @@ PROGETTO_DEL_PREVENTIVO_PROPERTY = "Progetto"
 TASK_PROGETTO_PROPERTY = "Progetto"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
+PROGETTO_TITOLO_PROPERTY = "Progetto"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
 TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
@@ -165,6 +166,7 @@ def avvia_progetto(payload, headers):
         progetto_properties = _build_progetto_properties(preventivo_page, page_id)
         progetto_page = notion_client.create_page(progetti_db_id, progetto_properties)
         progetto_page_id = progetto_page["id"]
+        numerazione.assegna_numero(progetto_page_id, PROGETTO_TITOLO_PROPERTY, "PRG")
         logger.info("preventivo %s: creato progetto %s", page_id, progetto_page_id)
 
     scadenza_iso = (date.today() + timedelta(days=TASK_DUE_DAYS)).isoformat()

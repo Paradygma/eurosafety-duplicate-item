@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lib import genera_preventivo, notion_client, notion_props
+from lib import genera_preventivo, notion_client, notion_props, numerazione
 from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id
 
@@ -16,10 +16,7 @@ TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 TASK_ENTITA_PROPERTIES = ("Documento", "Corsi", "Incarichi")
 ESITO_PROPERTY = "Esito Creazione"
 AZIENDA_PROPERTY = "Azienda"
-NUMERO_PROPERTY = "Numero"
-ANNO_PROPERTY = "Anno"
 TITOLO_PROPERTY = "Preventivo"
-TENTATIVI_NUMERO = 3
 CAMPI_OBBLIGATORI = ("Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
 ESITO_MAX_RIGHE = 10
 ESITO_IN_CORSO = "⏳"
@@ -82,68 +79,6 @@ def _campi_mancanti(preventivo_page):
     return mancanti
 
 
-def _normalizza_id(page_id):
-    return page_id.replace("-", "")
-
-
-def _prossimo_numero(database_id, anno):
-    risposta = notion_client.query_database(
-        database_id,
-        filter={"property": ANNO_PROPERTY, "number": {"equals": anno}},
-        sorts=[{"property": NUMERO_PROPERTY, "direction": "descending"}],
-        page_size=1,
-    )
-    if not risposta.get("results"):
-        return 1
-    ultimo = notion_props.property_value(risposta["results"][0]["properties"].get(NUMERO_PROPERTY))
-    return int(ultimo or 0) + 1
-
-
-def _pagine_con_numero(database_id, anno, numero):
-    risposta = notion_client.query_database(
-        database_id,
-        filter={
-            "and": [
-                {"property": ANNO_PROPERTY, "number": {"equals": anno}},
-                {"property": NUMERO_PROPERTY, "number": {"equals": numero}},
-            ]
-        },
-    )
-    return [riga["id"] for riga in risposta.get("results", [])]
-
-
-def _titolo_numerato(numero, anno):
-    return f"PRV - {numero}/{anno % 100:02d}"
-
-
-def _scrivi_titolo(page_id, titolo):
-    notion_client.update_page(page_id, {TITOLO_PROPERTY: {"title": [{"text": {"content": titolo}}]}})
-
-
-def _assegna_numero(page_id):
-    pagina = notion_client.get_page(page_id)
-    props = pagina.get("properties", {})
-    numero_esistente = notion_props.property_value(props.get(NUMERO_PROPERTY))
-    if numero_esistente is not None:
-        anno_esistente = int(notion_props.property_value(props.get(ANNO_PROPERTY)))
-        titolo = _titolo_numerato(int(numero_esistente), anno_esistente)
-        if notion_props.property_value(props.get(TITOLO_PROPERTY)) != titolo:
-            _scrivi_titolo(page_id, titolo)
-        return
-    anno = datetime.now(FUSO_ORARIO).year
-    database_id = pagina["parent"]["database_id"]
-    for tentativo in range(TENTATIVI_NUMERO):
-        numero = _prossimo_numero(database_id, anno)
-        notion_client.update_page(page_id, {NUMERO_PROPERTY: {"number": numero}, ANNO_PROPERTY: {"number": anno}})
-        omonimi = _pagine_con_numero(database_id, anno, numero)
-        if _normalizza_id(page_id) == min(_normalizza_id(id_) for id_ in omonimi):
-            _scrivi_titolo(page_id, _titolo_numerato(numero, anno))
-            logger.info("preventivo %s: numero %d/%d assegnato (tentativo %d)", page_id, numero, anno, tentativo + 1)
-            return
-        logger.info("preventivo %s: numero %d/%d conteso, riprovo", page_id, numero, anno)
-    raise RuntimeError("impossibile assegnare un numero preventivo univoco")
-
-
 def _scollega_prestazione_da_task(task_id, prestazione_id):
     if notion_client.is_page_trashed(task_id):
         return
@@ -198,7 +133,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
 
-    _assegna_numero(page_id)
+    numerazione.assegna_numero(page_id, TITOLO_PROPERTY, "PRV")
     preventivo_page = notion_client.get_page(page_id)
 
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
