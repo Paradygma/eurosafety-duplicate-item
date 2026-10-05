@@ -49,7 +49,10 @@ def _scollega_prestazione_da_task(task_id, prestazione_id):
     restanti = [
         id_ for id_ in notion_client.relation_ids(task_page, TASK_PRESTAZIONI_PROPERTY) if id_ != prestazione_id
     ]
-    notion_client.update_page(task_id, {TASK_PRESTAZIONI_PROPERTY: {"relation": [{"id": id_} for id_ in restanti]}})
+    if restanti:
+        notion_client.update_page(task_id, {TASK_PRESTAZIONI_PROPERTY: {"relation": [{"id": id_} for id_ in restanti]}})
+    else:
+        notion_client.archive_page(task_id)
 
 
 def _archivia_prestazioni_precedenti(preventivo_page):
