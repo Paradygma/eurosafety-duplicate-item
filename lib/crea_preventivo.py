@@ -18,6 +18,7 @@ ESITO_PROPERTY = "Esito Creazione"
 AZIENDA_PROPERTY = "Azienda"
 NUMERO_PROPERTY = "Numero"
 ANNO_PROPERTY = "Anno"
+TITOLO_PROPERTY = "Preventivo"
 TENTATIVI_NUMERO = 3
 CAMPI_OBBLIGATORI = ("Preventivo", "Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
 ESITO_MAX_RIGHE = 10
@@ -122,6 +123,10 @@ def _assegna_numero(page_id):
         notion_client.update_page(page_id, {NUMERO_PROPERTY: {"number": numero}, ANNO_PROPERTY: {"number": anno}})
         omonimi = _pagine_con_numero(database_id, anno, numero)
         if _normalizza_id(page_id) == min(_normalizza_id(id_) for id_ in omonimi):
+            notion_client.update_page(
+                page_id,
+                {TITOLO_PROPERTY: {"title": [{"text": {"content": f"PRV - {numero}/{anno % 100:02d}"}}]}},
+            )
             logger.info("preventivo %s: numero %d/%d assegnato (tentativo %d)", page_id, numero, anno, tentativo + 1)
             return
         logger.info("preventivo %s: numero %d/%d conteso, riprovo", page_id, numero, anno)
