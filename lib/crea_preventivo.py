@@ -124,7 +124,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
     logger.info("preventivo %s: %d prestazioni create", page_id, len(created))
 
     logger.info("preventivo %s: avvio generazione documento", page_id)
-    doc_result = genera_preventivo.genera_preventivo(page_id)
+    doc_result = genera_preventivo.genera_preventivo(page_id, created)
     logger.info("preventivo %s: documento generato -> %s", page_id, doc_result["pdf_url"])
 
     _scrivi_esito(page_id, _con_nuova_riga(righe, f"{ESITO_OK} {_timestamp()} — Preventivo creato"))

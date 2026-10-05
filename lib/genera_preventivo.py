@@ -7,7 +7,6 @@ from lib.logging_utils import get_logger
 logger = get_logger(__name__)
 
 AZIENDA_PROPERTY = "Azienda"
-PRESTAZIONI_PROPERTY = "Prestazioni"
 LINK_MODIFICABILE_PROPERTY = "Link Prev Modificabile"
 LINK_PDF_PROPERTY = "Link Prev PDF"
 
@@ -75,10 +74,10 @@ def _prestazioni_rows(prestazione_ids):
     return rows
 
 
-def genera_preventivo(preventivo_page_id):
+def genera_preventivo(preventivo_page_id, prestazione_ids):
     """Rigenera da zero il documento del preventivo (doc + pdf) a partire dal
-    template e dallo stato attuale delle Prestazioni collegate, sovrascrivendo
-    i link su Notion. Il vecchio doc/pdf, se presente, viene cestinato."""
+    template e dalle Prestazioni passate, sovrascrivendo i link su Notion.
+    Il vecchio doc/pdf, se presente, viene cestinato."""
     logger.info("genera_preventivo avviato per %s", preventivo_page_id)
     template_id = os.environ["GOOGLE_DRIVE_TEMPLATE_ID"]
     folder_id = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
@@ -95,7 +94,6 @@ def genera_preventivo(preventivo_page_id):
     modalita_pagamento = notion_props.property_value(props.get("Modalità di Pagamento")) or "Da definire"
     redattore_preventivo = _redattore_preventivo(props)
 
-    prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_PROPERTY)
     rows = _prestazioni_rows(prestazione_ids)
     logger.info("preventivo %s: %d righe di servizio nel documento", preventivo_page_id, len(rows))
 
