@@ -1,4 +1,6 @@
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from lib import genera_preventivo, notion_client, notion_props
 from lib.logging_utils import get_logger
@@ -9,6 +11,14 @@ logger = get_logger(__name__)
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
+ESITO_PROPERTY = "Esito Creazione"
+AZIENDA_PROPERTY = "Azienda"
+CAMPI_OBBLIGATORI = ("Preventivo", "Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
+ESITO_MAX_RIGHE = 10
+ESITO_IN_CORSO = "⏳"
+ESITO_OK = "✅"
+ESITO_KO = "❌"
+FUSO_ORARIO = ZoneInfo("Europe/Rome")
 
 
 def _build_prestazione_properties(listino_page, preventivo_page_id):
@@ -45,12 +55,48 @@ def _listino_ids_already_covered(preventivo_page):
     return covered
 
 
-def crea_preventivo(payload, headers):
-    check_shared_secret(headers, payload)
-    page_id = extract_page_id(payload)
-    logger.info("crea_preventivo avviato per preventivo %s", page_id)
+def _timestamp():
+    return datetime.now(FUSO_ORARIO).strftime("%d/%m/%Y %H:%M")
 
-    preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
+
+def _righe_esito(preventivo_page):
+    testo = notion_props.property_value(preventivo_page.get("properties", {}).get(ESITO_PROPERTY)) or ""
+    return [riga for riga in testo.split("\n") if riga.strip() and not riga.startswith(ESITO_IN_CORSO)]
+
+
+def _scrivi_esito(page_id, righe):
+    testo = "\n".join(righe)
+    notion_client.update_page(
+        page_id,
+        {ESITO_PROPERTY: {"rich_text": [{"text": {"content": testo}}] if testo else []}},
+    )
+
+
+def _con_nuova_riga(righe, nuova):
+    return [nuova] + righe[: ESITO_MAX_RIGHE - 1]
+
+
+def _campi_mancanti(preventivo_page):
+    props = preventivo_page.get("properties", {})
+    mancanti = []
+    for nome in CAMPI_OBBLIGATORI:
+        if nome == AZIENDA_PROPERTY:
+            presente = bool(notion_client.relation_ids(preventivo_page, AZIENDA_PROPERTY))
+        else:
+            presente = bool(notion_props.property_value(props.get(nome)))
+        if not presente:
+            mancanti.append(nome)
+    return mancanti
+
+
+def _esegui_creazione(page_id, preventivo_page, righe):
+    mancanti = _campi_mancanti(preventivo_page)
+    if mancanti:
+        motivo = f"mancano {', '.join(mancanti)}"
+        _scrivi_esito(page_id, _con_nuova_riga(righe, f"{ESITO_KO} {_timestamp()} — Preventivo non creato: {motivo}"))
+        logger.info("preventivo %s non creato: %s", page_id, motivo)
+        return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
+
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
     covered_listino_ids = _listino_ids_already_covered(preventivo_page)
     logger.info(
@@ -79,6 +125,7 @@ def crea_preventivo(payload, headers):
     doc_result = genera_preventivo.genera_preventivo(page_id)
     logger.info("preventivo %s: documento generato -> %s", page_id, doc_result["pdf_url"])
 
+    _scrivi_esito(page_id, _con_nuova_riga(righe, f"{ESITO_OK} {_timestamp()} — Preventivo creato"))
     return {
         "ok": True,
         "preventivo_page_id": page_id,
@@ -87,3 +134,24 @@ def crea_preventivo(payload, headers):
         "doc_url": doc_result["doc_url"],
         "pdf_url": doc_result["pdf_url"],
     }
+
+
+def crea_preventivo(payload, headers):
+    check_shared_secret(headers, payload)
+    page_id = extract_page_id(payload)
+    logger.info("crea_preventivo avviato per preventivo %s", page_id)
+
+    preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
+    righe = _righe_esito(preventivo_page)
+    _scrivi_esito(page_id, [f"{ESITO_IN_CORSO} {_timestamp()} — Elaborazione in corso…"] + righe)
+
+    try:
+        return _esegui_creazione(page_id, preventivo_page, righe)
+    except Exception as exc:
+        logger.exception("crea_preventivo fallito per preventivo %s", page_id)
+        messaggio = str(exc)[:300]
+        _scrivi_esito(
+            page_id,
+            _con_nuova_riga(righe, f"{ESITO_KO} {_timestamp()} — Preventivo non creato: errore: {messaggio}"),
+        )
+        raise
