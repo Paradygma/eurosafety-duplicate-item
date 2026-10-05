@@ -121,3 +121,18 @@ def update_page(page_id, properties):
         raise NotionError(f"UPDATE page {page_id} failed: {resp.status_code} {resp.text}")
     logger.info("pagina %s aggiornata", page_id)
     return resp.json()
+
+
+def archive_page(page_id):
+    logger.debug("ARCHIVE page %s", page_id)
+    resp = requests.patch(
+        f"{BASE_URL}/pages/{page_id}",
+        headers=_headers(),
+        json={"archived": True},
+        timeout=15,
+    )
+    if not resp.ok:
+        logger.error("ARCHIVE page %s failed: %s %s", page_id, resp.status_code, resp.text)
+        raise NotionError(f"ARCHIVE page {page_id} failed: {resp.status_code} {resp.text}")
+    logger.info("pagina %s archiviata", page_id)
+    return resp.json()

@@ -10,7 +10,8 @@ logger = get_logger(__name__)
 
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
-LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
+PRESTAZIONE_TASK_PROPERTY = "Task"
+TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 ESITO_PROPERTY = "Esito Creazione"
 AZIENDA_PROPERTY = "Azienda"
 CAMPI_OBBLIGATORI = ("Preventivo", "Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
@@ -41,18 +42,27 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     return properties
 
 
-def _listino_ids_already_covered(preventivo_page):
-    """Listino item ids that this specific Preventivo already has an active
-    (non-trashed) Prestazione for. Scoped to this Preventivo because the same
-    Listino item is meant to be reusable across many different Preventivi."""
-    existing_prestazione_ids = notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY)
-    covered = set()
-    for prestazione_id in existing_prestazione_ids:
+def _scollega_prestazione_da_task(task_id, prestazione_id):
+    if notion_client.is_page_trashed(task_id):
+        return
+    task_page = notion_client.get_page(task_id)
+    restanti = [
+        id_ for id_ in notion_client.relation_ids(task_page, TASK_PRESTAZIONI_PROPERTY) if id_ != prestazione_id
+    ]
+    notion_client.update_page(task_id, {TASK_PRESTAZIONI_PROPERTY: {"relation": [{"id": id_} for id_ in restanti]}})
+
+
+def _archivia_prestazioni_precedenti(preventivo_page):
+    archiviate = []
+    for prestazione_id in notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY):
         if notion_client.is_page_trashed(prestazione_id):
             continue
         prestazione_page = notion_client.get_page(prestazione_id)
-        covered.update(notion_client.relation_ids(prestazione_page, LISTINO_PRESTAZIONI_PROPERTY))
-    return covered
+        for task_id in notion_client.relation_ids(prestazione_page, PRESTAZIONE_TASK_PROPERTY):
+            _scollega_prestazione_da_task(task_id, prestazione_id)
+        notion_client.archive_page(prestazione_id)
+        archiviate.append(prestazione_id)
+    return archiviate
 
 
 def _timestamp():
@@ -97,29 +107,19 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
 
-    listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
-    covered_listino_ids = _listino_ids_already_covered(preventivo_page)
-    logger.info(
-        "preventivo %s: %d voci da listino, %d già coperte da prestazioni esistenti",
-        page_id,
-        len(listino_ids),
-        len(covered_listino_ids),
-    )
+    archiviate = _archivia_prestazioni_precedenti(preventivo_page)
+    logger.info("preventivo %s: %d prestazioni precedenti archiviate", page_id, len(archiviate))
 
+    listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
     prestazioni_db_id = os.environ["PRESTAZIONI_DATABASE_ID"]
 
     created = []
-    skipped = []
     for listino_id in listino_ids:
-        if listino_id in covered_listino_ids:
-            skipped.append(listino_id)
-            continue
-
         listino_page = notion_client.get_page(listino_id)
         properties = _build_prestazione_properties(listino_page, page_id)
         new_page = notion_client.create_page(prestazioni_db_id, properties)
         created.append(new_page["id"])
-    logger.info("preventivo %s: %d prestazioni create, %d saltate", page_id, len(created), len(skipped))
+    logger.info("preventivo %s: %d prestazioni create", page_id, len(created))
 
     logger.info("preventivo %s: avvio generazione documento", page_id)
     doc_result = genera_preventivo.genera_preventivo(page_id)
@@ -129,8 +129,8 @@ def _esegui_creazione(page_id, preventivo_page, righe):
     return {
         "ok": True,
         "preventivo_page_id": page_id,
+        "archiviate": archiviate,
         "created": created,
-        "skipped": skipped,
         "doc_url": doc_result["doc_url"],
         "pdf_url": doc_result["pdf_url"],
     }
