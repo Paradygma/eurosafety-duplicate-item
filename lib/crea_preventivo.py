@@ -10,6 +10,7 @@ logger = get_logger(__name__)
 
 VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
+LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 TASK_ENTITA_PROPERTIES = ("Documento", "Corsi", "Incarichi")
@@ -41,38 +42,6 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     if tipo:
         properties["Tipo Prestazione"] = {"select": {"name": tipo}}
     return properties
-
-
-def _scollega_prestazione_da_task(task_id, prestazione_id):
-    if notion_client.is_page_trashed(task_id):
-        return
-    task_page = notion_client.get_page(task_id)
-    restanti = [
-        id_ for id_ in notion_client.relation_ids(task_page, TASK_PRESTAZIONI_PROPERTY) if id_ != prestazione_id
-    ]
-    if restanti:
-        notion_client.update_page(task_id, {TASK_PRESTAZIONI_PROPERTY: {"relation": [{"id": id_} for id_ in restanti]}})
-        return
-    for property_name in TASK_ENTITA_PROPERTIES:
-        for entita_id in notion_client.relation_ids(task_page, property_name):
-            if not notion_client.is_page_trashed(entita_id):
-                notion_client.archive_page(entita_id)
-    notion_client.archive_page(task_id)
-
-
-def _archivia_prestazioni_precedenti(preventivo_page):
-    archiviate = []
-    for prestazione_id in notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY):
-        if notion_client.is_page_trashed(prestazione_id):
-            continue
-        prestazione_page = notion_client.get_page(prestazione_id)
-        for task_id in notion_client.relation_ids(prestazione_page, PRESTAZIONE_TASK_PROPERTY):
-            _scollega_prestazione_da_task(task_id, prestazione_id)
-        notion_client.archive_page(prestazione_id)
-        archiviate.append(prestazione_id)
-    if archiviate:
-        notion_client.update_page(preventivo_page["id"], {PRESTAZIONI_DEL_PREVENTIVO_PROPERTY: {"relation": []}})
-    return archiviate
 
 
 def _timestamp():
@@ -109,6 +78,52 @@ def _campi_mancanti(preventivo_page):
     return mancanti
 
 
+def _scollega_prestazione_da_task(task_id, prestazione_id):
+    if notion_client.is_page_trashed(task_id):
+        return
+    task_page = notion_client.get_page(task_id)
+    restanti = [
+        id_ for id_ in notion_client.relation_ids(task_page, TASK_PRESTAZIONI_PROPERTY) if id_ != prestazione_id
+    ]
+    if restanti:
+        notion_client.update_page(task_id, {TASK_PRESTAZIONI_PROPERTY: {"relation": [{"id": id_} for id_ in restanti]}})
+        return
+    for property_name in TASK_ENTITA_PROPERTIES:
+        for entita_id in notion_client.relation_ids(task_page, property_name):
+            if not notion_client.is_page_trashed(entita_id):
+                notion_client.archive_page(entita_id)
+    notion_client.archive_page(task_id)
+
+
+def _archivia_prestazione(prestazione_id):
+    prestazione_page = notion_client.get_page(prestazione_id)
+    for task_id in notion_client.relation_ids(prestazione_page, PRESTAZIONE_TASK_PROPERTY):
+        _scollega_prestazione_da_task(task_id, prestazione_id)
+    notion_client.archive_page(prestazione_id)
+
+
+def _sincronizza_prestazioni(preventivo_page, listino_ids):
+    """Archivia solo le Prestazioni generate da voci di listino non più in bozza.
+    Restituisce (ids mantenute, ids archiviate, ids listino già coperti)."""
+    listino_in_bozza = set(listino_ids)
+    mantenute = []
+    archiviate = []
+    coperte = set()
+    for prestazione_id in notion_client.relation_ids(preventivo_page, PRESTAZIONI_DEL_PREVENTIVO_PROPERTY):
+        if notion_client.is_page_trashed(prestazione_id):
+            continue
+        listino_legate = notion_client.relation_ids(
+            notion_client.get_page(prestazione_id), LISTINO_PRESTAZIONI_PROPERTY
+        )
+        if not listino_legate or set(listino_legate) & listino_in_bozza:
+            mantenute.append(prestazione_id)
+            coperte.update(set(listino_legate) & listino_in_bozza)
+            continue
+        _archivia_prestazione(prestazione_id)
+        archiviate.append(prestazione_id)
+    return mantenute, archiviate, coperte
+
+
 def _esegui_creazione(page_id, preventivo_page, righe):
     mancanti = _campi_mancanti(preventivo_page)
     if mancanti:
@@ -117,14 +132,22 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
 
-    archiviate = _archivia_prestazioni_precedenti(preventivo_page)
-    logger.info("preventivo %s: %d prestazioni precedenti archiviate", page_id, len(archiviate))
-
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
-    prestazioni_db_id = os.environ["PRESTAZIONI_DATABASE_ID"]
+    mantenute, archiviate, coperte = _sincronizza_prestazioni(preventivo_page, listino_ids)
+    logger.info(
+        "preventivo %s: %d prestazioni mantenute, %d archiviate",
+        page_id,
+        len(mantenute),
+        len(archiviate),
+    )
+    if archiviate:
+        notion_client.update_page(page_id, {PRESTAZIONI_DEL_PREVENTIVO_PROPERTY: {"relation": [{"id": id_} for id_ in mantenute]}})
 
+    prestazioni_db_id = os.environ["PRESTAZIONI_DATABASE_ID"]
     created = []
     for listino_id in listino_ids:
+        if listino_id in coperte:
+            continue
         listino_page = notion_client.get_page(listino_id)
         properties = _build_prestazione_properties(listino_page, page_id)
         new_page = notion_client.create_page(prestazioni_db_id, properties)
@@ -132,7 +155,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
     logger.info("preventivo %s: %d prestazioni create", page_id, len(created))
 
     logger.info("preventivo %s: avvio generazione documento", page_id)
-    doc_result = genera_preventivo.genera_preventivo(page_id, created)
+    doc_result = genera_preventivo.genera_preventivo(page_id, mantenute + created)
     logger.info("preventivo %s: documento generato -> %s", page_id, doc_result["pdf_url"])
 
     _scrivi_esito(page_id, _con_nuova_riga(righe, f"{ESITO_OK} {_timestamp()} — Preventivo creato"))
@@ -140,6 +163,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         "ok": True,
         "preventivo_page_id": page_id,
         "archiviate": archiviate,
+        "mantenute": mantenute,
         "created": created,
         "doc_url": doc_result["doc_url"],
         "pdf_url": doc_result["pdf_url"],
