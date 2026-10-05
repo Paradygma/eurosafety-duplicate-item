@@ -12,6 +12,7 @@ VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
+TASK_ENTITA_PROPERTIES = ("Documento", "Corsi", "Incarichi")
 ESITO_PROPERTY = "Esito Creazione"
 AZIENDA_PROPERTY = "Azienda"
 CAMPI_OBBLIGATORI = ("Preventivo", "Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
@@ -51,8 +52,12 @@ def _scollega_prestazione_da_task(task_id, prestazione_id):
     ]
     if restanti:
         notion_client.update_page(task_id, {TASK_PRESTAZIONI_PROPERTY: {"relation": [{"id": id_} for id_ in restanti]}})
-    else:
-        notion_client.archive_page(task_id)
+        return
+    for property_name in TASK_ENTITA_PROPERTIES:
+        for entita_id in notion_client.relation_ids(task_page, property_name):
+            if not notion_client.is_page_trashed(entita_id):
+                notion_client.archive_page(entita_id)
+    notion_client.archive_page(task_id)
 
 
 def _archivia_prestazioni_precedenti(preventivo_page):
