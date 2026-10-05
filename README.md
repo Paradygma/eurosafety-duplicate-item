@@ -28,7 +28,7 @@ Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il P
    - `Progetto` = titolo copiato dal Preventivo
    - `Preventivi` = relation verso il Preventivo (popola in automatico anche `Progetto` lato Preventivo, essendo relation a due vie)
    - `Azienda` = copiata dal Preventivo, se presente
-   - `Stato` = `Lavori avviati`
+   - `Stato` = `In Corso`
    - `Data Inizio` = data odierna
 3. Per ogni pagina in `Preventivo.Prestazioni` non cestinata, crea una pagina in **Task** con:
    - `Task` = titolo copiato dalla Prestazione

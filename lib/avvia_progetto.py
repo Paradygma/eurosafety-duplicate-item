@@ -50,7 +50,7 @@ def _build_progetto_properties(preventivo_page, preventivo_page_id):
     properties = {
         "Progetto": {"title": [{"text": {"content": nome}}]},
         "Preventivi": _relation_property([preventivo_page_id]),
-        "Stato": {"status": {"name": "Lavori avviati"}},
+        "Stato": {"status": {"name": "In Corso"}},
         "Data Inizio": {"date": {"start": date.today().isoformat()}},
     }
     if azienda_ids:
