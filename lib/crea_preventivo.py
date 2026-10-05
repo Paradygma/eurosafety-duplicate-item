@@ -112,9 +112,23 @@ def _pagine_con_numero(database_id, anno, numero):
     return [riga["id"] for riga in risposta.get("results", [])]
 
 
+def _titolo_numerato(numero, anno):
+    return f"PRV - {numero}/{anno % 100:02d}"
+
+
+def _scrivi_titolo(page_id, titolo):
+    notion_client.update_page(page_id, {TITOLO_PROPERTY: {"title": [{"text": {"content": titolo}}]}})
+
+
 def _assegna_numero(page_id):
     pagina = notion_client.get_page(page_id)
-    if notion_props.property_value(pagina.get("properties", {}).get(NUMERO_PROPERTY)) is not None:
+    props = pagina.get("properties", {})
+    numero_esistente = notion_props.property_value(props.get(NUMERO_PROPERTY))
+    if numero_esistente is not None:
+        anno_esistente = int(notion_props.property_value(props.get(ANNO_PROPERTY)))
+        titolo = _titolo_numerato(int(numero_esistente), anno_esistente)
+        if notion_props.property_value(props.get(TITOLO_PROPERTY)) != titolo:
+            _scrivi_titolo(page_id, titolo)
         return
     anno = datetime.now(FUSO_ORARIO).year
     database_id = pagina["parent"]["database_id"]
@@ -123,10 +137,7 @@ def _assegna_numero(page_id):
         notion_client.update_page(page_id, {NUMERO_PROPERTY: {"number": numero}, ANNO_PROPERTY: {"number": anno}})
         omonimi = _pagine_con_numero(database_id, anno, numero)
         if _normalizza_id(page_id) == min(_normalizza_id(id_) for id_ in omonimi):
-            notion_client.update_page(
-                page_id,
-                {TITOLO_PROPERTY: {"title": [{"text": {"content": f"PRV - {numero}/{anno % 100:02d}"}}]}},
-            )
+            _scrivi_titolo(page_id, _titolo_numerato(numero, anno))
             logger.info("preventivo %s: numero %d/%d assegnato (tentativo %d)", page_id, numero, anno, tentativo + 1)
             return
         logger.info("preventivo %s: numero %d/%d conteso, riprovo", page_id, numero, anno)
