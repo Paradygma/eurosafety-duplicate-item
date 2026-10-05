@@ -111,11 +111,12 @@ def _pagine_con_numero(database_id, anno, numero):
     return [riga["id"] for riga in risposta.get("results", [])]
 
 
-def _assegna_numero(page_id, preventivo_page):
-    if notion_props.property_value(preventivo_page.get("properties", {}).get(NUMERO_PROPERTY)) is not None:
+def _assegna_numero(page_id):
+    pagina = notion_client.get_page(page_id)
+    if notion_props.property_value(pagina.get("properties", {}).get(NUMERO_PROPERTY)) is not None:
         return
     anno = datetime.now(FUSO_ORARIO).year
-    database_id = (preventivo_page.get("parent") or notion_client.get_page(page_id)["parent"])["database_id"]
+    database_id = pagina["parent"]["database_id"]
     for tentativo in range(TENTATIVI_NUMERO):
         numero = _prossimo_numero(database_id, anno)
         notion_client.update_page(page_id, {NUMERO_PROPERTY: {"number": numero}, ANNO_PROPERTY: {"number": anno}})
@@ -181,7 +182,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
 
-    _assegna_numero(page_id, preventivo_page)
+    _assegna_numero(page_id)
 
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
     mantenute, archiviate, coperte = _sincronizza_prestazioni(preventivo_page, listino_ids)
