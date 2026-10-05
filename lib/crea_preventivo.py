@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from lib import genera_preventivo, notion_client, notion_props
 from lib.logging_utils import get_logger
-from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
+from lib.webhook_utils import check_shared_secret, extract_page_id
 
 logger = get_logger(__name__)
 
@@ -20,7 +20,7 @@ NUMERO_PROPERTY = "Numero"
 ANNO_PROPERTY = "Anno"
 TITOLO_PROPERTY = "Preventivo"
 TENTATIVI_NUMERO = 3
-CAMPI_OBBLIGATORI = ("Preventivo", "Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
+CAMPI_OBBLIGATORI = ("Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
 ESITO_MAX_RIGHE = 10
 ESITO_IN_CORSO = "⏳"
 ESITO_OK = "✅"
@@ -199,6 +199,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
 
     _assegna_numero(page_id)
+    preventivo_page = notion_client.get_page(page_id)
 
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
     mantenute, archiviate, coperte = _sincronizza_prestazioni(preventivo_page, listino_ids)
@@ -243,7 +244,7 @@ def crea_preventivo(payload, headers):
     page_id = extract_page_id(payload)
     logger.info("crea_preventivo avviato per preventivo %s", page_id)
 
-    preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
+    preventivo_page = notion_client.get_page(page_id)
     righe = _righe_esito(preventivo_page)
     _scrivi_esito(page_id, [f"{ESITO_IN_CORSO} {_timestamp()} — Elaborazione in corso…"] + righe)
 
