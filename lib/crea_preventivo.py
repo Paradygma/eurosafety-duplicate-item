@@ -62,6 +62,8 @@ def _archivia_prestazioni_precedenti(preventivo_page):
             _scollega_prestazione_da_task(task_id, prestazione_id)
         notion_client.archive_page(prestazione_id)
         archiviate.append(prestazione_id)
+    if archiviate:
+        notion_client.update_page(preventivo_page["id"], {PRESTAZIONI_DEL_PREVENTIVO_PROPERTY: {"relation": []}})
     return archiviate
 
 
