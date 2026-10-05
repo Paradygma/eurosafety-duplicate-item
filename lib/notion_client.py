@@ -76,6 +76,19 @@ def relation_ids(page, property_name):
         cursor = data.get("next_cursor")
 
 
+def query_database(database_id, filter=None, sorts=None, page_size=100):
+    body = {"page_size": page_size}
+    if filter:
+        body["filter"] = filter
+    if sorts:
+        body["sorts"] = sorts
+    resp = requests.post(f"{BASE_URL}/databases/{database_id}/query", headers=_headers(), json=body, timeout=15)
+    if not resp.ok:
+        logger.error("QUERY database %s failed: %s %s", database_id, resp.status_code, resp.text)
+        raise NotionError(f"QUERY database {database_id} failed: {resp.status_code} {resp.text}")
+    return resp.json()
+
+
 def is_page_trashed(page_id):
     """True if the page is in the trash (or gone entirely). Notion doesn't clear
     relations when the related page is trashed, so callers use this to tell a

@@ -16,6 +16,9 @@ TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 TASK_ENTITA_PROPERTIES = ("Documento", "Corsi", "Incarichi")
 ESITO_PROPERTY = "Esito Creazione"
 AZIENDA_PROPERTY = "Azienda"
+NUMERO_PROPERTY = "Numero"
+ANNO_PROPERTY = "Anno"
+TENTATIVI_NUMERO = 3
 CAMPI_OBBLIGATORI = ("Preventivo", "Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
 ESITO_MAX_RIGHE = 10
 ESITO_IN_CORSO = "⏳"
@@ -78,6 +81,52 @@ def _campi_mancanti(preventivo_page):
     return mancanti
 
 
+def _normalizza_id(page_id):
+    return page_id.replace("-", "")
+
+
+def _prossimo_numero(database_id, anno):
+    risposta = notion_client.query_database(
+        database_id,
+        filter={"property": ANNO_PROPERTY, "number": {"equals": anno}},
+        sorts=[{"property": NUMERO_PROPERTY, "direction": "descending"}],
+        page_size=1,
+    )
+    if not risposta.get("results"):
+        return 1
+    ultimo = notion_props.property_value(risposta["results"][0]["properties"].get(NUMERO_PROPERTY))
+    return int(ultimo or 0) + 1
+
+
+def _pagine_con_numero(database_id, anno, numero):
+    risposta = notion_client.query_database(
+        database_id,
+        filter={
+            "and": [
+                {"property": ANNO_PROPERTY, "number": {"equals": anno}},
+                {"property": NUMERO_PROPERTY, "number": {"equals": numero}},
+            ]
+        },
+    )
+    return [riga["id"] for riga in risposta.get("results", [])]
+
+
+def _assegna_numero(page_id, preventivo_page):
+    if notion_props.property_value(preventivo_page.get("properties", {}).get(NUMERO_PROPERTY)) is not None:
+        return
+    anno = datetime.now(FUSO_ORARIO).year
+    database_id = (preventivo_page.get("parent") or notion_client.get_page(page_id)["parent"])["database_id"]
+    for tentativo in range(TENTATIVI_NUMERO):
+        numero = _prossimo_numero(database_id, anno)
+        notion_client.update_page(page_id, {NUMERO_PROPERTY: {"number": numero}, ANNO_PROPERTY: {"number": anno}})
+        omonimi = _pagine_con_numero(database_id, anno, numero)
+        if _normalizza_id(page_id) == min(_normalizza_id(id_) for id_ in omonimi):
+            logger.info("preventivo %s: numero %d/%d assegnato (tentativo %d)", page_id, numero, anno, tentativo + 1)
+            return
+        logger.info("preventivo %s: numero %d/%d conteso, riprovo", page_id, numero, anno)
+    raise RuntimeError("impossibile assegnare un numero preventivo univoco")
+
+
 def _scollega_prestazione_da_task(task_id, prestazione_id):
     if notion_client.is_page_trashed(task_id):
         return
@@ -131,6 +180,8 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         _scrivi_esito(page_id, _con_nuova_riga(righe, f"{ESITO_KO} {_timestamp()} — Preventivo non creato: {motivo}"))
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
+
+    _assegna_numero(page_id, preventivo_page)
 
     listino_ids = notion_client.relation_ids(preventivo_page, VOCI_DA_LISTINO_PROPERTY)
     mantenute, archiviate, coperte = _sincronizza_prestazioni(preventivo_page, listino_ids)
