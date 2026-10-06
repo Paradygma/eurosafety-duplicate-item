@@ -24,6 +24,7 @@ TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
 TIPO_PRESTAZIONE_TARGET_PROPERTY = {
     "Documento": "Tipo Documento",
     "Corso": "Tipo Corso",
+    "Incarico": "Tipo Incarico",
 }
 
 # La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico"/"Sopralluogo")
