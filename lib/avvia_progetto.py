@@ -2,7 +2,7 @@ import calendar
 import os
 from datetime import date, timedelta
 
-from lib import notion_client, notion_props, numerazione
+from lib import notifiche, notion_client, notion_props, numerazione
 from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
 
@@ -158,13 +158,7 @@ def _create_sopralluogo(titolo, progetto_page_id, data_sopralluogo_iso):
     return new_page["id"]
 
 
-def avvia_progetto(payload, headers):
-    check_shared_secret(headers, payload)
-    page_id = extract_page_id(payload)
-    logger.info("avvia_progetto avviato per preventivo %s", page_id)
-
-    preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
-
+def _esegui_avvio(page_id, preventivo_page):
     progetti_db_id = os.environ["PROGETTI_DATABASE_ID"]
     task_db_id = os.environ["TASK_DATABASE_ID"]
 
@@ -269,3 +263,37 @@ def avvia_progetto(payload, headers):
         "prestazioni_gia_processate": prestazioni_gia_processate,
         "prestazioni_saltate": prestazioni_saltate,
     }
+
+
+def _notifica_successo(page_id, user_id, result):
+    if not result["tasks_created"]:
+        parti = ["Nessuna nuova prestazione da avviare in "]
+    else:
+        conteggi = [f"{len(result['tasks_created'])} task"]
+        if result["entita_create"]:
+            conteggi.append(f"{len(result['entita_create'])} tra documenti, corsi e incarichi")
+        if result["sopralluoghi_create"]:
+            conteggi.append(f"{len(result['sopralluoghi_create'])} sopralluoghi")
+        parti = [f"Progetto avviato: create {', '.join(conteggi)} in "]
+    parti.append(notifiche.pagina(result["progetto_page_id"]))
+    notifiche.notifica(page_id, user_id, notifiche.OK, parti)
+
+
+def avvia_progetto(payload, headers):
+    check_shared_secret(headers, payload)
+    page_id = extract_page_id(payload)
+    logger.info("avvia_progetto avviato per preventivo %s", page_id)
+
+    preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
+    user_id = notifiche.utente_che_ha_premuto(payload, preventivo_page)
+
+    try:
+        result = _esegui_avvio(page_id, preventivo_page)
+    except Exception as exc:
+        logger.exception("avvia_progetto fallito per preventivo %s", page_id)
+        notifiche.notifica(
+            page_id, user_id, notifiche.KO, [f"Progetto non avviato per un errore imprevisto: {str(exc)[:300]}"]
+        )
+        raise
+    _notifica_successo(page_id, user_id, result)
+    return result

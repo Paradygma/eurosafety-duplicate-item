@@ -149,3 +149,20 @@ def archive_page(page_id):
         raise NotionError(f"ARCHIVE page {page_id} failed: {resp.status_code} {resp.text}")
     logger.info("pagina %s archiviata", page_id)
     return resp.json()
+
+
+def create_comment(page_id, rich_text):
+    """Aggiunge un commento alla pagina. Richiede la capability 'Insert comments'
+    sull'integrazione Notion."""
+    logger.debug("CREATE comment on page %s", page_id)
+    resp = requests.post(
+        f"{BASE_URL}/comments",
+        headers=_headers(),
+        json={"parent": {"page_id": page_id}, "rich_text": rich_text},
+        timeout=15,
+    )
+    if not resp.ok:
+        logger.error("CREATE comment on page %s failed: %s %s", page_id, resp.status_code, resp.text)
+        raise NotionError(f"CREATE comment on page {page_id} failed: {resp.status_code} {resp.text}")
+    logger.info("commento aggiunto alla pagina %s", page_id)
+    return resp.json()

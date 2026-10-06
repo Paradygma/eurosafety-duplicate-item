@@ -46,11 +46,15 @@ Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il P
 
 **Nota bene:** a differenza di `crea_preventivo`, questo endpoint **non è idempotente** — non esiste un modo per Notion di sapere quali Task/Documenti/Corsi/Incarichi sono già stati generati da una Prestazione, quindi premere il bottone più volte sullo stesso Preventivo duplica Progetto, Task ed entità collegate. Il bottone va pensato per essere premuto una sola volta.
 
+## Notifiche
+
+Alla fine di ogni automazione (Crea Preventivo e Avvia Progetto), sia in caso di successo che di errore, il backend aggiunge un **commento sulla pagina del Preventivo** che menziona chi ha premuto il bottone: Notion gli invia la notifica. L'utente è letto da `source.user_id` del webhook; se manca, viene menzionato chi ha creato la pagina. La notifica è best effort: se il commento non può essere scritto, l'automazione non fallisce (l'errore finisce solo nei log). Richiede la capability **Insert comments** sull'integrazione Notion.
+
 ## Setup
 
 ### 1. Notion
 
-- Crea (o riusa) una **internal integration** → copia il token come `NOTION_TOKEN`.
+- Crea (o riusa) una **internal integration** → copia il token come `NOTION_TOKEN`. Capabilities: Read/Update/Insert content e **Insert comments** (per le notifiche).
 - Condividi con l'integrazione i database: **Listino Prestazioni Standard**, **Prestazioni**, **Preventivi**, **Progetti**, **Task**, **Documenti**, **Corsi**, **Incarichi** — tutti EUROSAFETY.
 - Sul database Preventivi:
   - bottone **"Crea / Aggiorna Preventivo"** (Send webhook) → `https://<progetto>.vercel.app/api/crea_preventivo`, body `{"page_id": "{{Page ID}}", "secret": "<WEBHOOK_SHARED_SECRET>"}`

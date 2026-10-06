@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lib import genera_preventivo, notion_client, notion_props, numerazione
+from lib import genera_preventivo, notifiche, notion_client, notion_props, numerazione
 from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id
 
@@ -169,9 +169,27 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         "archiviate": archiviate,
         "mantenute": mantenute,
         "created": created,
+        "titolo": notion_props.property_value(preventivo_page.get("properties", {}).get(TITOLO_PROPERTY)),
         "doc_url": doc_result["doc_url"],
         "pdf_url": doc_result["pdf_url"],
     }
+
+
+def _notifica_esito(page_id, user_id, result):
+    if not result.get("ok"):
+        notifiche.notifica(page_id, user_id, notifiche.KO, [f"Preventivo non creato: {result['error']}."])
+        return
+    n_prestazioni = len(result["mantenute"]) + len(result["created"])
+    titolo = f" {result['titolo']}" if result["titolo"] else ""
+    notifiche.notifica(
+        page_id,
+        user_id,
+        notifiche.OK,
+        [
+            f"Preventivo{titolo} creato con {n_prestazioni} prestazioni. ",
+            notifiche.testo("Apri il PDF", result["pdf_url"]),
+        ],
+    )
 
 
 def crea_preventivo(payload, headers):
@@ -180,11 +198,12 @@ def crea_preventivo(payload, headers):
     logger.info("crea_preventivo avviato per preventivo %s", page_id)
 
     preventivo_page = notion_client.get_page(page_id)
+    user_id = notifiche.utente_che_ha_premuto(payload, preventivo_page)
     righe = _righe_esito(preventivo_page)
     _scrivi_esito(page_id, [f"{ESITO_IN_CORSO} {_timestamp()} — Elaborazione in corso…"] + righe)
 
     try:
-        return _esegui_creazione(page_id, preventivo_page, righe)
+        result = _esegui_creazione(page_id, preventivo_page, righe)
     except Exception as exc:
         logger.exception("crea_preventivo fallito per preventivo %s", page_id)
         messaggio = str(exc)[:300]
@@ -192,4 +211,9 @@ def crea_preventivo(payload, headers):
             page_id,
             _con_nuova_riga(righe, f"{ESITO_KO} {_timestamp()} — Preventivo non creato: errore: {messaggio}"),
         )
+        notifiche.notifica(
+            page_id, user_id, notifiche.KO, [f"Preventivo non creato per un errore imprevisto: {messaggio}"]
+        )
         raise
+    _notifica_esito(page_id, user_id, result)
+    return result
