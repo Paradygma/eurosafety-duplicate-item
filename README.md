@@ -37,9 +37,10 @@ Bottone su una pagina "Preventivo" → webhook → Vercel (Python) → crea il P
    - `Stato` = `Da fare`
    - `Tipo Task` = `Documento`/`Corso`/`Incarico`/`Sopralluogo` in base alla `Tipologia` della voce di Listino collegata alla Prestazione (vuoto se la Prestazione non ha voce di Listino)
 4. In base alla stessa `Tipologia` (letta da `Prestazione.Listino Prestazioni → Tipologia`), crea una pagina collegata sia al Progetto che alla Task appena creata:
-   - `Documento` → nuova pagina in **Documenti** (`Documento`, `Progetto`, `Task`)
-   - `Corso` → nuova pagina in **Corsi** (`Corso`, `Progetto`, `Task`)
+   - `Documento` → nuova pagina in **Documenti** (`Documento`, `Progetto`, `Task`, `Tipo Documento` = `Tipo Prestazione` della voce di Listino)
+   - `Corso` → nuova pagina in **Corsi** (`Corso`, `Progetto`, `Task`, `Tipo Corso` = `Tipo Prestazione` della voce di Listino)
    - `Incarico` → nuova pagina in **Incarichi** (`Incarico`, `Progetto`, `Task`, `Data Scadenza` = stessa data di scadenza della Task)
+   - `Tipo Documento`/`Tipo Corso` restano select modificabili a mano: il valore del Listino viene copiato 1:1 (se l'opzione non esiste, Notion la aggiunge); vuoto se il Listino non ha `Tipo Prestazione`
    - se la Prestazione non ha una voce di Listino collegata (o senza Tipologia), viene creata solo la Task, senza entità aggiuntiva.
 5. Risposta JSON con id del Progetto, delle Task/entità create e delle Prestazioni saltate (cestinate).
 

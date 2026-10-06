@@ -19,6 +19,12 @@ PROGETTO_TITOLO_PROPERTY = "Progetto"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
 TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
+# Proprietà select che eredita il "Tipo Prestazione" della voce di Listino,
+# per ciascuna entità collegata (resta modificabile a mano in Notion).
+TIPO_PRESTAZIONE_TARGET_PROPERTY = {
+    "Documento": "Tipo Documento",
+    "Corso": "Tipo Corso",
+}
 
 # La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico"/"Sopralluogo")
 # decide sia il Tipo Task della Task sia quale entità collegata creare.
@@ -98,7 +104,7 @@ def _progetto_esistente(preventivo_page):
     return None
 
 
-def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, scadenza_iso):
+def _create_entita_collegata(tipologia, tipo_prestazione, titolo, progetto_page_id, task_page_id, scadenza_iso):
     """Crea il Documento/Corso/Incarico che deriva dalla Prestazione, collegato sia
     al Progetto che alla Task appena creata (relation a due vie su ciascun database:
     Documenti.Task / Corsi.Task / Incarichi.Task popolano in automatico la Task)."""
@@ -126,6 +132,10 @@ def _create_entita_collegata(tipologia, titolo, progetto_page_id, task_page_id, 
         }
     else:
         return None
+
+    tipo_property = TIPO_PRESTAZIONE_TARGET_PROPERTY.get(tipologia)
+    if tipo_property and tipo_prestazione:
+        properties[tipo_property] = {"select": {"name": tipo_prestazione}}
 
     new_page = notion_client.create_page(database_id, properties)
     return new_page["id"]
@@ -199,9 +209,11 @@ def avvia_progetto(payload, headers):
 
         listino_ids = notion_client.relation_ids(prestazione_page, LISTINO_PRESTAZIONI_PROPERTY)
         tipologia = None
+        tipo_prestazione = None
         if listino_ids:
-            listino_page = notion_client.get_page(listino_ids[0])
-            tipologia = notion_props.property_value(listino_page.get("properties", {}).get("Tipologia"))
+            listino_props = notion_client.get_page(listino_ids[0]).get("properties", {})
+            tipologia = notion_props.property_value(listino_props.get("Tipologia"))
+            tipo_prestazione = notion_props.property_value(listino_props.get("Tipo Prestazione"))
         is_sopralluogo = tipologia == TIPOLOGIA_SOPRALLUOGO
 
         task_properties = _build_task_properties(
@@ -216,7 +228,7 @@ def avvia_progetto(payload, headers):
         tasks_created.append(task_page["id"])
 
         entita_id = _create_entita_collegata(
-            tipologia, prestazione_title, progetto_page_id, task_page["id"], scadenza_iso
+            tipologia, tipo_prestazione, prestazione_title, progetto_page_id, task_page["id"], scadenza_iso
         )
         if entita_id:
             entita_create.append(entita_id)
