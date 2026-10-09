@@ -49,7 +49,7 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     if prezzo is not None:
         properties["Importo"] = {"number": prezzo}
     if tipo:
-        properties["Tipo Prestazione"] = {"select": {"name": tipo}}
+        properties["Tipologia"] = {"select": {"name": tipo}}
     return properties
 
 

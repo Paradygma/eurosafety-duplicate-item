@@ -13,7 +13,7 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
      - `Prestazione` = titolo copiato dalla voce di listino
      - `Descrizione` = descrizione copiata
      - `Importo` = Prezzo di Riferimento del listino (valore di partenza, modificabile dopo)
-     - `Tipo Prestazione` = Tipo del listino
+     - `Tipologia` = Tipologia del listino
      - `Preventivo` = relation verso la pagina Preventivo
      - `Listino Prestazioni` = relation verso la voce di listino (popola in automatico, essendo relation a due vie, anche "Prestazioni" lato Listino)
 4. Risposta JSON con id delle pagine create e delle voci saltate.
