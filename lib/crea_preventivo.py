@@ -39,6 +39,7 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
     descrizione = notion_props.property_value(props.get("Descrizione")) or ""
     prezzo = notion_props.property_value(props.get("Prezzo di Riferimento"))
     tipo = notion_props.property_value(props.get("Tipologia"))
+    tipo_prestazione = notion_props.property_value(props.get("Tipo Prestazione"))
 
     properties = {
         "Prestazione": {"title": [{"text": {"content": prestazione}}]},
@@ -50,6 +51,8 @@ def _build_prestazione_properties(listino_page, preventivo_page_id):
         properties["Importo"] = {"number": prezzo}
     if tipo:
         properties["Tipologia"] = {"select": {"name": tipo}}
+    if tipo_prestazione:
+        properties["Tipo Prestazione"] = {"select": {"name": tipo_prestazione}}
     return properties
 
 
