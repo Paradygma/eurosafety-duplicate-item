@@ -26,6 +26,7 @@ TIPO_PRESTAZIONE_TARGET_PROPERTY = {
     "Corso": "Tipo Corso",
     "Incarico": "Tipo Incarico",
 }
+TIPO_SOPRALLUOGO_PROPERTY = "Tipo Sopralluogo"
 
 # La Tipologia della voce di Listino ("Documento"/"Corso"/"Incarico"/"Sopralluogo")
 # decide sia il Tipo Task della Task sia quale entità collegata creare.
@@ -142,7 +143,7 @@ def _create_entita_collegata(tipologia, tipo_prestazione, titolo, progetto_page_
     return new_page["id"]
 
 
-def _create_sopralluogo(titolo, progetto_page_id, data_sopralluogo_iso):
+def _create_sopralluogo(titolo, tipo_prestazione, progetto_page_id, data_sopralluogo_iso):
     """Crea il Sopralluogo che deriva da una Prestazione la cui voce di Listino
     ha Tipologia = 'Sopralluogo', con data fissata a SOPRALLUOGO_DUE_MONTHS mesi
     dopo la generazione del progetto."""
@@ -153,6 +154,8 @@ def _create_sopralluogo(titolo, progetto_page_id, data_sopralluogo_iso):
         "Data Sopralluogo": {"date": {"start": data_sopralluogo_iso}},
         "Stato": {"select": {"name": "Programmato"}},
     }
+    if tipo_prestazione:
+        properties[TIPO_SOPRALLUOGO_PROPERTY] = {"select": {"name": tipo_prestazione}}
 
     new_page = notion_client.create_page(database_id, properties)
     return new_page["id"]
@@ -230,7 +233,7 @@ def _esegui_avvio(page_id, preventivo_page):
 
         sopralluogo_id = None
         if is_sopralluogo:
-            sopralluogo_id = _create_sopralluogo(prestazione_title, progetto_page_id, sopralluogo_iso)
+            sopralluogo_id = _create_sopralluogo(prestazione_title, tipo_prestazione, progetto_page_id, sopralluogo_iso)
             sopralluoghi_create.append(sopralluogo_id)
 
         logger.info(
