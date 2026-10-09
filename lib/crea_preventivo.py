@@ -17,7 +17,15 @@ TASK_ENTITA_PROPERTIES = ("Documento", "Corsi", "Incarichi")
 ESITO_PROPERTY = "Esito Creazione"
 AZIENDA_PROPERTY = "Azienda"
 TITOLO_PROPERTY = "Preventivo"
-CAMPI_OBBLIGATORI = ("Azienda", "Data Preventivo", "Scadenza Offerta", "Modalità di Pagamento")
+CAMPI_OBBLIGATORI = (
+    "Azienda",
+    "Data Preventivo",
+    "Scadenza Offerta",
+    "Modalità di Pagamento",
+    VOCI_DA_LISTINO_PROPERTY,
+)
+CAMPI_RELAZIONE = (AZIENDA_PROPERTY, VOCI_DA_LISTINO_PROPERTY)
+ETICHETTE_MANCANTI = {VOCI_DA_LISTINO_PROPERTY: f"almeno una voce in {VOCI_DA_LISTINO_PROPERTY}"}
 ESITO_MAX_RIGHE = 10
 ESITO_IN_CORSO = "⏳"
 ESITO_OK = "✅"
@@ -70,8 +78,8 @@ def _campi_mancanti(preventivo_page):
     props = preventivo_page.get("properties", {})
     mancanti = []
     for nome in CAMPI_OBBLIGATORI:
-        if nome == AZIENDA_PROPERTY:
-            presente = bool(notion_client.relation_ids(preventivo_page, AZIENDA_PROPERTY))
+        if nome in CAMPI_RELAZIONE:
+            presente = bool(notion_client.relation_ids(preventivo_page, nome))
         else:
             presente = bool(notion_props.property_value(props.get(nome)))
         if not presente:
@@ -128,7 +136,7 @@ def _sincronizza_prestazioni(preventivo_page, listino_ids):
 def _esegui_creazione(page_id, preventivo_page, righe):
     mancanti = _campi_mancanti(preventivo_page)
     if mancanti:
-        motivo = f"mancano {', '.join(mancanti)}"
+        motivo = f"campi obbligatori mancanti: {', '.join(ETICHETTE_MANCANTI.get(nome, nome) for nome in mancanti)}"
         _scrivi_esito(page_id, _con_nuova_riga(righe, f"{ESITO_KO} {_timestamp()} — Preventivo non creato: {motivo}"))
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
