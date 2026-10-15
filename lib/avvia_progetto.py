@@ -2,7 +2,7 @@ import calendar
 import os
 from datetime import date, timedelta
 
-from lib import notifiche, notion_client, notion_props, numerazione
+from lib import esito, notifiche, notion_client, notion_props, numerazione
 from lib.logging_utils import get_logger
 from lib.webhook_utils import check_shared_secret, extract_page_id, find_page_object
 
@@ -16,6 +16,7 @@ TASK_PROGETTO_PROPERTY = "Progetto"
 PRESTAZIONE_TASK_PROPERTY = "Task"
 TASK_PRESTAZIONI_PROPERTY = "Prestazioni attive"
 PROGETTO_TITOLO_PROPERTY = "Progetto"
+ESITO_PROPERTY = "Esito PROGETTO"
 TASK_DUE_DAYS = 35
 SOPRALLUOGO_DUE_MONTHS = 6
 TIPOLOGIA_SOPRALLUOGO = "Sopralluogo"
@@ -168,6 +169,7 @@ def _esegui_avvio(page_id, preventivo_page):
     azienda_ids = notion_client.relation_ids(preventivo_page, AZIENDA_PROPERTY)
 
     progetto_page_id = _progetto_esistente(preventivo_page)
+    progetto_nuovo = not progetto_page_id
     if progetto_page_id:
         logger.info("preventivo %s: riuso progetto esistente %s", page_id, progetto_page_id)
     else:
@@ -260,6 +262,11 @@ def _esegui_avvio(page_id, preventivo_page):
         "ok": True,
         "preventivo_page_id": page_id,
         "progetto_page_id": progetto_page_id,
+        "progetto_nuovo": progetto_nuovo,
+        "progetto_titolo": notion_props.property_value(
+            notion_client.get_page(progetto_page_id).get("properties", {}).get(PROGETTO_TITOLO_PROPERTY)
+        )
+        or "Progetto",
         "tasks_created": tasks_created,
         "entita_create": entita_create,
         "sopralluoghi_create": sopralluoghi_create,
@@ -268,18 +275,33 @@ def _esegui_avvio(page_id, preventivo_page):
     }
 
 
-def _notifica_successo(page_id, user_id, result):
+def _conteggi(result):
+    conteggi = [f"{len(result['tasks_created'])} task"]
+    if result["entita_create"]:
+        conteggi.append(f"{len(result['entita_create'])} tra documenti, corsi e incarichi")
+    if result["sopralluoghi_create"]:
+        conteggi.append(f"{len(result['sopralluoghi_create'])} sopralluoghi")
+    return ", ".join(conteggi)
+
+
+def _messaggio_successo(result):
+    """(icona, testo prima del progetto, testo dopo il progetto): condiviso tra
+    commento (con il progetto come menzione) ed Esito PROGETTO (con il titolo)."""
+    if result["progetto_nuovo"]:
+        return esito.OK, "Progetto ", f" avviato: create {_conteggi(result)}."
     if not result["tasks_created"]:
-        parti = ["Nessuna nuova prestazione da avviare in "]
-    else:
-        conteggi = [f"{len(result['tasks_created'])} task"]
-        if result["entita_create"]:
-            conteggi.append(f"{len(result['entita_create'])} tra documenti, corsi e incarichi")
-        if result["sopralluoghi_create"]:
-            conteggi.append(f"{len(result['sopralluoghi_create'])} sopralluoghi")
-        parti = [f"Progetto avviato: create {', '.join(conteggi)} in "]
-    parti.append(notifiche.pagina(result["progetto_page_id"]))
-    notifiche.notifica(page_id, user_id, notifiche.OK, parti)
+        return esito.INFO, "Progetto già creato per questo preventivo: ", ". Nessuna nuova prestazione da avviare."
+    return esito.OK, "Progetto già esistente ", f": aggiunte {_conteggi(result)}."
+
+
+def _notifica_successo(page_id, user_id, result, righe):
+    icona, prima, dopo = _messaggio_successo(result)
+    esito.scrivi(
+        page_id,
+        ESITO_PROPERTY,
+        esito.con_nuova_riga(righe, esito.riga(icona, f"{prima}{result['progetto_titolo']}{dopo}")),
+    )
+    notifiche.notifica(page_id, user_id, icona, [prima, notifiche.pagina(result["progetto_page_id"]), dopo])
 
 
 def avvia_progetto(payload, headers):
@@ -289,14 +311,21 @@ def avvia_progetto(payload, headers):
 
     preventivo_page = find_page_object(payload) or notion_client.get_page(page_id)
     user_id = notifiche.utente_che_ha_premuto(payload, preventivo_page)
+    # Lo storico si legge dalla pagina aggiornata: il payload del webhook può essere datato.
+    righe = esito.righe(notion_client.get_page(page_id), ESITO_PROPERTY)
+    esito.scrivi(page_id, ESITO_PROPERTY, [esito.riga(esito.IN_CORSO, "Avvio progetto in corso…")] + righe)
 
     try:
         result = _esegui_avvio(page_id, preventivo_page)
     except Exception as exc:
         logger.exception("avvia_progetto fallito per preventivo %s", page_id)
-        notifiche.notifica(
-            page_id, user_id, notifiche.KO, [f"Progetto non avviato per un errore imprevisto: {str(exc)[:300]}"]
+        messaggio = str(exc)[:300]
+        esito.scrivi(
+            page_id,
+            ESITO_PROPERTY,
+            esito.con_nuova_riga(righe, esito.riga(esito.KO, f"Progetto non avviato: errore: {messaggio}")),
         )
+        notifiche.notifica(page_id, user_id, notifiche.KO, [f"Progetto non avviato per un errore imprevisto: {messaggio}"])
         raise
-    _notifica_successo(page_id, user_id, result)
+    _notifica_successo(page_id, user_id, result, righe)
     return result
