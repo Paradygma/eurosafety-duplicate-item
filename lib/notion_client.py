@@ -106,13 +106,25 @@ def is_page_trashed(page_id):
 
 
 def create_page(database_id, properties):
+    """Creates the page with the database's default template, so it gets the same
+    icon as pages made with "New". Notion applies the template asynchronously and
+    keeps the properties set here. If the database has no default template Notion
+    rejects the request, so we retry once without it rather than fail the automation."""
     logger.debug("CREATE page in database %s", database_id)
+    body = {"parent": {"database_id": database_id}, "properties": properties}
     resp = requests.post(
         f"{BASE_URL}/pages",
         headers=_headers(),
-        json={"parent": {"database_id": database_id}, "properties": properties},
+        json={**body, "template": {"type": "default"}},
         timeout=15,
     )
+    if resp.status_code == 400:
+        logger.warning(
+            "CREATE page in database %s con template default rifiutata (%s), riprovo senza template",
+            database_id,
+            resp.text,
+        )
+        resp = requests.post(f"{BASE_URL}/pages", headers=_headers(), json=body, timeout=15)
     if not resp.ok:
         logger.error("CREATE page in database %s failed: %s %s", database_id, resp.status_code, resp.text)
         raise NotionError(f"CREATE page in database {database_id} failed: {resp.status_code} {resp.text}")
