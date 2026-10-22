@@ -6,7 +6,7 @@ from lib.webhook_utils import check_shared_secret, extract_page_id
 
 logger = get_logger(__name__)
 
-VOCI_DA_LISTINO_PROPERTY = "Voci da Listino (Bozza)"
+VOCI_DA_LISTINO_PROPERTY = "Voci da Listino"
 PRESTAZIONI_DEL_PREVENTIVO_PROPERTY = "Prestazioni"
 LISTINO_PRESTAZIONI_PROPERTY = "Listino Prestazioni"
 PRESTAZIONE_TASK_PROPERTY = "Task"
