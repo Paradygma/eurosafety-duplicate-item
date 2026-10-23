@@ -6,7 +6,8 @@ Automazione Notion: bottone su una pagina "Preventivo" → webhook → Vercel (P
 
 1. In Notion, sulla pagina Preventivo, si selezionano voci del listino nella relation **Voci da Listino**.
 2. Si preme il bottone (automazione "Send webhook") → POST a `/api/crea_preventivo`.
-   - Prima di tutto vengono verificati i campi obbligatori: `Azienda`, `Data Preventivo`, `Scadenza Offerta`, `Modalità di Pagamento` e **almeno una voce** in `Voci da Listino` (evita preventivi a zero euro). Se ne manca anche uno, il preventivo non viene creato né numerato e in `Esito PREVENTIVO` compare l'elenco di cosa manca. Ogni esecuzione aggiunge una riga in cima a `Esito PREVENTIVO` (ultime 10).
+   - Prima di tutto vengono verificati i campi obbligatori: `Azienda`, `Scadenza Offerta`, `Modalità di Pagamento` e **almeno una voce** in `Voci da Listino` (evita preventivi a zero euro). Se ne manca anche uno, il preventivo non viene creato né numerato e in `Esito PREVENTIVO` compare l'elenco di cosa manca. Ogni esecuzione aggiunge una riga in cima a `Esito PREVENTIVO` (ultime 10).
+   - Se i campi ci sono, `Data Preventivo` viene portata alla data in cui è stato premuto il bottone (fuso Europe/Rome) e `Scadenza Offerta` viene spostata dello stesso numero di giorni, così la durata dell'offerta resta invariata. Se `Data Preventivo` era vuota viene impostata a oggi e `Scadenza Offerta` resta com'è.
 3. L'endpoint legge il Preventivo, itera le voci di listino collegate:
    - se **questo stesso Preventivo** ha già una prestazione **non cestinata** collegata a quella voce di listino, viene **saltata** (idempotenza: rilanciare il bottone non duplica righe già create per lo stesso preventivo; se la prestazione collegata è stata cestinata, viene ricreata). La stessa voce di listino può invece essere riusata liberamente su preventivi diversi — il controllo è sempre relativo al preventivo corrente, non globale sulla voce di listino.
    - altrimenti crea una pagina in Prestazioni con:

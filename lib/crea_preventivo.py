@@ -1,4 +1,5 @@
 import os
+from datetime import date, datetime
 
 from lib import esito, genera_preventivo, notifiche, notion_client, notion_props, numerazione
 from lib.logging_utils import get_logger
@@ -15,10 +16,12 @@ TASK_ENTITA_PROPERTIES = ("Documento", "Corsi", "Incarichi")
 ESITO_PROPERTY = "Esito PREVENTIVO"
 AZIENDA_PROPERTY = "Azienda"
 TITOLO_PROPERTY = "Preventivo"
+DATA_PREVENTIVO_PROPERTY = "Data Preventivo"
+SCADENZA_OFFERTA_PROPERTY = "Scadenza Offerta"
+# Data Preventivo non è obbligatoria: se manca la imposta _allinea_date_a_oggi.
 CAMPI_OBBLIGATORI = (
     "Azienda",
-    "Data Preventivo",
-    "Scadenza Offerta",
+    SCADENZA_OFFERTA_PROPERTY,
     "Modalità di Pagamento",
     VOCI_DA_LISTINO_PROPERTY,
 )
@@ -60,6 +63,27 @@ def _campi_mancanti(preventivo_page):
         if not presente:
             mancanti.append(nome)
     return mancanti
+
+
+def _data(valore):
+    return date.fromisoformat(valore[:10]) if valore else None
+
+
+def _allinea_date_a_oggi(page_id, preventivo_page):
+    """Porta Data Preventivo al giorno in cui è stato premuto il pulsante. Scadenza
+    Offerta si sposta dello stesso scarto, così la durata dell'offerta resta quella
+    impostata; se Data Preventivo era vuota non c'è scarto e la scadenza resta com'è."""
+    props = preventivo_page.get("properties", {})
+    oggi = datetime.now(numerazione.FUSO_ORARIO).date()
+    data = _data(notion_props.property_value(props.get(DATA_PREVENTIVO_PROPERTY)))
+    if data == oggi:
+        return
+    aggiornamenti = {DATA_PREVENTIVO_PROPERTY: {"date": {"start": oggi.isoformat()}}}
+    scadenza = _data(notion_props.property_value(props.get(SCADENZA_OFFERTA_PROPERTY)))
+    if data and scadenza:
+        aggiornamenti[SCADENZA_OFFERTA_PROPERTY] = {"date": {"start": (scadenza + (oggi - data)).isoformat()}}
+    notion_client.update_page(page_id, aggiornamenti)
+    logger.info("preventivo %s: date allineate a oggi (%s): %s", page_id, oggi, aggiornamenti)
 
 
 def _scollega_prestazione_da_task(task_id, prestazione_id):
@@ -118,6 +142,7 @@ def _esegui_creazione(page_id, preventivo_page, righe):
         logger.info("preventivo %s non creato: %s", page_id, motivo)
         return {"ok": False, "preventivo_page_id": page_id, "error": motivo, "mancanti": mancanti}
 
+    _allinea_date_a_oggi(page_id, preventivo_page)
     numerazione.assegna_numero(page_id, TITOLO_PROPERTY, "PRV")
     preventivo_page = notion_client.get_page(page_id)
 
