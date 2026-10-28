@@ -33,6 +33,34 @@ def _docs():
     return build("docs", "v1", credentials=_credentials(), cache_discovery=False)
 
 
+def year_folder(parent_id, year):
+    """Restituisce l'id della sottocartella `year` (es. "2026") dentro parent_id,
+    creandola se non esiste: così i preventivi finiscono nella cartella dell'anno
+    senza dover aggiornare la configurazione a ogni cambio d'anno."""
+    year = str(year)
+    folder_mime = "application/vnd.google-apps.folder"
+    query = f"'{parent_id}' in parents and name = '{year}' and mimeType = '{folder_mime}' and trashed = false"
+    found = (
+        _drive()
+        .files()
+        .list(q=query, fields="files(id)", supportsAllDrives=True, includeItemsFromAllDrives=True)
+        .execute()
+        .get("files", [])
+    )
+    if found:
+        logger.debug("cartella anno %s trovata: %s", year, found[0]["id"])
+        return found[0]["id"]
+
+    created = (
+        _drive()
+        .files()
+        .create(body={"name": year, "parents": [parent_id], "mimeType": folder_mime}, supportsAllDrives=True, fields="id")
+        .execute()
+    )
+    logger.info("cartella anno %s creata: %s", year, created["id"])
+    return created["id"]
+
+
 def copy_template(template_id, folder_id, name, existing_doc_id=None):
     """Se existing_doc_id è dato, sovrascrive il contenuto di quel file (stesso
     id -> stesso URL) invece di crearne uno nuovo, così il link salvato su

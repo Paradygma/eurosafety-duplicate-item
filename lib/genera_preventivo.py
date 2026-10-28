@@ -80,16 +80,23 @@ def genera_preventivo(preventivo_page_id, prestazione_ids):
     Il vecchio doc/pdf, se presente, viene cestinato."""
     logger.info("genera_preventivo avviato per %s", preventivo_page_id)
     template_id = os.environ["GOOGLE_DRIVE_TEMPLATE_ID"]
-    folder_id = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
+    root_folder_id = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
 
     preventivo_page = notion_client.get_page(preventivo_page_id)
     props = preventivo_page.get("properties", {})
+
+    # Anno dalla Data Preventivo (impostata alla pressione del bottone), così un
+    # preventivo di dicembre rigenerato a gennaio resta nella cartella giusta.
+    data_preventivo_iso = notion_props.property_value(props.get("Data Preventivo"))
+    anno = data_preventivo_iso[:4] if data_preventivo_iso else datetime.now().year
+    folder_id = google_drive_client.year_folder(root_folder_id, anno)
+    logger.info("preventivo %s: cartella anno %s (%s)", preventivo_page_id, anno, folder_id)
 
     numero_preventivo = notion_props.property_value(props.get("Numero Preventivo")) or notion_props.property_value(
         props.get("Preventivo")
     )
     nome_azienda = _azienda_nome(preventivo_page)
-    data_preventivo = _formatted_date(notion_props.property_value(props.get("Data Preventivo")))
+    data_preventivo = _formatted_date(data_preventivo_iso)
     scadenza_preventivo = _formatted_date(notion_props.property_value(props.get("Scadenza Offerta")))
     modalita_pagamento = notion_props.property_value(props.get("Modalità di Pagamento")) or "Da definire"
     redattore_preventivo = _redattore_preventivo(props)
